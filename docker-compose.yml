@@ -1,0 +1,25 @@
+services:
+  mips-kernel-gdbstub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: export
+      args:
+        DEBIAN_IMAGE: ${DEBIAN_IMAGE}
+        DEBIAN_SNAPSHOT: ${DEBIAN_SNAPSHOT}
+        DEBIAN_SECURITY_SNAPSHOT: ${DEBIAN_SECURITY_SNAPSHOT}
+        APT_PACKAGES: ${APT_PACKAGES}
+        SOURCE_DATE_EPOCH: ${SOURCE_DATE_EPOCH}
+        TARGET_TRIPLE: ${TARGET_TRIPLE}
+        TARGET_ARCH: ${TARGET_ARCH}
+        GCC_VER: ${GCC_VER}
+        GCC_URL: ${GCC_URL}
+        GCC_SHA256: ${GCC_SHA256}
+        BINUTILS_VER: ${BINUTILS_VER}
+        BINUTILS_URL: ${BINUTILS_URL}
+        BINUTILS_SHA256: ${BINUTILS_SHA256}
+        LINUX_VER: ${LINUX_VER}
+        LINUX_URL: ${LINUX_URL}
+        LINUX_SHA256: ${LINUX_SHA256}
+        MODULE_PORT: ${MODULE_PORT}
+    image: ${IMAGE_NAME}:${IMAGE_TAG}

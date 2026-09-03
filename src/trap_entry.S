@@ -1,0 +1,105 @@
+/*
+ * Low-level MIPS exception entries for module-installed Break and Watch
+ * vectors.  set_except_vector() takes one of these, not a C function.
+ *
+ * SAVE_ALL from stackframe.h references the unexported kernelsp symbol even
+ * when an exception came from kernel mode.  This stub only permits kernel
+ * addresses, so use a kernel-only SAVE_SOME variant and avoid that relocation.
+ */
+#include <asm/asm.h>
+#include <asm/asmmacro.h>
+#include <asm/mipsregs.h>
+#include <asm/regdef.h>
+#include <asm/stackframe.h>
+#include <asm/asm-offsets.h>
+#include <asm/thread_info.h>
+
+	.macro KGDB_SAVE_SOME
+	.set push
+	.set noat
+	.set noreorder
+	move k1, sp
+	PTR_SUBU sp, k1, PT_SIZE
+	LONG_S k1, PT_R29(sp)
+	LONG_S $0, PT_R0(sp)
+	LONG_S $2, PT_R2(sp)
+	LONG_S $3, PT_R3(sp)
+	LONG_S $4, PT_R4(sp)
+	LONG_S $5, PT_R5(sp)
+	LONG_S $6, PT_R6(sp)
+	LONG_S $7, PT_R7(sp)
+#ifdef CONFIG_64BIT
+	LONG_S $8, PT_R8(sp)
+	LONG_S $9, PT_R9(sp)
+#endif
+	LONG_S $25, PT_R25(sp)
+	LONG_S $28, PT_R28(sp)
+	LONG_S $31, PT_R31(sp)
+	LONG_S $0, PT_R26(sp)
+	LONG_S $0, PT_R27(sp)
+	mfc0 k0, CP0_STATUS
+	LONG_S k0, PT_STATUS(sp)
+	mfc0 k0, CP0_CAUSE
+	LONG_S k0, PT_CAUSE(sp)
+	MFC0 k0, CP0_EPC
+	LONG_S k0, PT_EPC(sp)
+	MFC0 k0, CP0_BADVADDR
+	LONG_S k0, PT_BVADDR(sp)
+	ori $28, sp, _THREAD_MASK
+	xori $28, _THREAD_MASK
+	.set pop
+	.endm
+
+	.macro KGDB_SAVE_ALL
+	KGDB_SAVE_SOME
+	SAVE_AT
+	SAVE_TEMP
+	SAVE_STATIC
+	.endm
+
+	.macro KGDB_CHAIN vector_symbol
+	RESTORE_TEMP
+	RESTORE_STATIC
+	RESTORE_AT
+	RESTORE_SOME
+	RESTORE_SP
+	.set push
+	.set noat
+	PTR_LA k1, \vector_symbol
+	LONG_L k0, 0(k1)
+	jr k0
+	 nop
+	.set pop
+	.endm
+
+	.macro KGDB_EXCEPTION_ENTRY name, exception_code, original_vector
+	.align 5
+	NESTED(\name, PT_SIZE, sp)
+	.set noat
+	KGDB_SAVE_ALL
+	STI
+	.set at
+	move a0, sp
+	li a1, \exception_code
+	jal kgdbstub_exception
+	 nop
+	beqz v0, 1f
+	 nop
+	.set noat
+	RESTORE_ALL_AND_RET
+1:
+	CLI
+	.set noat
+	KGDB_CHAIN \original_vector
+	END(\name)
+	.endm
+
+	.text
+	KGDB_EXCEPTION_ENTRY kgdbstub_bp_entry, 9, kgdbstub_orig_bp_vector
+	KGDB_EXCEPTION_ENTRY kgdbstub_watch_entry, 23, kgdbstub_orig_watch_vector
+
+	/* Private landing pad used after emulating a control transfer. */
+	.align 2
+	LEAF(kgdbstub_step_trampoline)
+	.word 0x0005000d
+	END(kgdbstub_step_trampoline)
