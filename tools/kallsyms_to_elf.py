@@ -132,7 +132,11 @@ def parse_kallsyms(data: bytes, *, strict: bool = False) -> ParseResult:
             raise ValueError(f"kallsyms input exceeds {MAX_SYMBOLS} symbols")
 
     if not symbols:
-        suffix = " (all addresses were zero)" if zeroes else ""
+        suffix = (
+            "; all addresses were zero (capture as root or check kptr_restrict)"
+            if zeroes
+            else ""
+        )
         raise ValueError(f"no usable symbols found{suffix}")
     symbols.sort(key=lambda item: (item.address, item.image, item.name, item.type_code))
     return ParseResult(symbols, ignored, zeroes, duplicates)
@@ -494,6 +498,7 @@ def main() -> int:
         )
     print(f"MCP JSON: {json_path}")
     print(f"manifest: {manifest_path}")
+    print(f"GDB: add-symbol-file {json.dumps(str(output.resolve()))}")
     return 0
 
 

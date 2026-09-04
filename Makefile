@@ -5,7 +5,7 @@ include .env
 OUTDIR := output
 IMAGE_REF := $(IMAGE_NAME):$(IMAGE_TAG)
 PYTHON ?= python3
-KALLSYMS ?=
+KALLSYMS ?= kallsyms
 SYMBOL_OUTPUT ?= $(OUTDIR)/kernel-symbols.elf
 BUILD_ARGS := \
 	--build-arg DEBIAN_IMAGE=$(DEBIAN_IMAGE) \
@@ -33,7 +33,7 @@ all: extract
 help:
 	@echo "make         — build and verify output/kgdbstub.ko"
 	@echo "make verify  — verify the existing artifact"
-	@echo "make symbols KALLSYMS=... — compile a kallsyms dump for GDB"
+	@echo "make symbols — compile ./kallsyms for GDB (or set KALLSYMS=...)"
 	@echo "make clean   — remove Docker artifacts and output"
 
 build:
@@ -54,8 +54,12 @@ verify:
 	@readelf -h $(OUTDIR)/kgdbstub.ko | grep -i 'machine\|class\|data'
 
 symbols:
-	@test -n "$(KALLSYMS)" || { echo "KALLSYMS=/path/to/kallsyms is required" >&2; exit 2; }
-	$(PYTHON) tools/kallsyms_to_elf.py "$(KALLSYMS)" --output "$(SYMBOL_OUTPUT)"
+	@if [ "$(KALLSYMS)" != "-" ] && [ ! -r "$(KALLSYMS)" ]; then \
+		echo "No readable kallsyms snapshot at: $(KALLSYMS)" >&2; \
+		echo "Save /proc/kallsyms as ./kallsyms, or set KALLSYMS=/path/to/snapshot" >&2; \
+		exit 2; \
+	fi
+	$(PYTHON) tools/kallsyms_to_elf.py --output "$(SYMBOL_OUTPUT)" -- "$(KALLSYMS)"
 
 clean:
 	rm -rf $(OUTDIR)

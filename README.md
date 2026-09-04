@@ -56,15 +56,24 @@ kernel/module build; loadable-module addresses can change after every reload.
 
 ## Import live kernel symbols
 
-Capture `/proc/kallsyms` using your own target transport, then compile it into a
-symbol-only ELF:
+Capture `/proc/kallsyms` using your own target transport and save it as
+`kallsyms` in this directory. Generation then takes one command:
 
 ```sh
-make symbols KALLSYMS=/path/to/kallsyms
+make symbols
 ```
 
 This produces `output/kernel-symbols.elf`, `output/kernel-symbols.json`, and a
-manifest. Load the ELF in an attached, stopped GDB session:
+manifest, then prints a copy-pasteable GDB command. A different snapshot path or
+a transport-neutral stdin pipeline works too:
+
+```sh
+make symbols KALLSYMS=/path/to/snapshot
+your-kallsyms-capture-command | make symbols KALLSYMS=-
+```
+
+Symbol generation needs only Python 3; it does not rebuild the module or contact
+the router. Load the ELF in an attached, stopped GDB session:
 
 ```gdb
 add-symbol-file output/kernel-symbols.elf

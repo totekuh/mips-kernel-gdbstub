@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +32,8 @@ c0656040 t module_local [mt_wifi]
 00000000 T hidden_by_kptr_restrict
 shell prompt garbage
 """
+REPOSITORY = Path(__file__).resolve().parents[1]
+CONVERTER = REPOSITORY / "tools" / "kallsyms_to_elf.py"
 
 
 class ParseKallsymsTests(unittest.TestCase):
@@ -170,6 +175,144 @@ class SymbolElfTests(unittest.TestCase):
             )
         self.assertIn("ret_from_exception + 4", result.stdout)
         self.assertIn("get_apidx_by_addr + 32", result.stdout)
+
+
+class CommandLineTests(unittest.TestCase):
+    def test_cli_failure_is_concise_and_preserves_existing_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "zeroed-kallsyms"
+            output = root / "symbols.elf"
+            json_path = output.with_suffix(".json")
+            manifest_path = output.with_name("symbols.manifest.json")
+            source.write_bytes(b"00000000 T hidden\n")
+            for path in (output, json_path, manifest_path):
+                path.write_bytes(b"previous-good-artifact")
+
+            result = subprocess.run(
+                [sys.executable, str(CONVERTER), "--output", str(output), source],
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("capture as root or check kptr_restrict", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            for path in (output, json_path, manifest_path):
+                self.assertEqual(path.read_bytes(), b"previous-good-artifact")
+
+    def test_stdin_writes_complete_bundle_and_copyable_gdb_command(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "directory with spaces" / "symbols.elf"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(CONVERTER),
+                    "--output",
+                    str(output),
+                    "--",
+                    "-",
+                ],
+                input=SAMPLE,
+                check=True,
+                capture_output=True,
+            )
+            normalized = output.with_suffix(".json")
+            manifest_path = output.with_name("symbols.manifest.json")
+            manifest = json.loads(manifest_path.read_text())
+
+            self.assertTrue(output.is_file())
+            self.assertEqual(len(json.loads(normalized.read_text())), 5)
+            self.assertEqual(manifest["source"], "stdin")
+            self.assertEqual(
+                manifest["elf_sha256"], hashlib.sha256(output.read_bytes()).hexdigest()
+            )
+            expected_command = f"GDB: add-symbol-file {json.dumps(str(output.resolve()))}"
+            self.assertIn(expected_command.encode(), result.stdout)
+
+    @unittest.skipUnless(shutil.which("make"), "make is unavailable")
+    def test_make_target_handles_snapshot_and_output_paths_with_spaces(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "captured kallsyms table"
+            output = root / "symbol bundle" / "kernel symbols.elf"
+            source.write_bytes(SAMPLE)
+            result = subprocess.run(
+                [
+                    "make",
+                    "--no-print-directory",
+                    "-s",
+                    "symbols",
+                    f"KALLSYMS={source}",
+                    f"SYMBOL_OUTPUT={output}",
+                ],
+                cwd=REPOSITORY,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertTrue(output.is_file())
+            self.assertTrue(output.with_suffix(".json").is_file())
+            self.assertTrue(output.with_name("kernel symbols.manifest.json").is_file())
+            self.assertIn("wrote 5 symbols", result.stdout)
+
+    @unittest.skipUnless(shutil.which("make"), "make is unavailable")
+    def test_make_target_explains_a_missing_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "not-there"
+            result = subprocess.run(
+                [
+                    "make",
+                    "--no-print-directory",
+                    "-s",
+                    "symbols",
+                    f"KALLSYMS={missing}",
+                ],
+                cwd=REPOSITORY,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("No readable kallsyms snapshot", result.stderr)
+            self.assertIn("KALLSYMS=/path/to/snapshot", result.stderr)
+
+    @unittest.skipUnless(shutil.which("gdb-multiarch"), "gdb-multiarch is unavailable")
+    def test_printed_gdb_command_accepts_a_path_with_spaces(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "symbols with spaces.elf"
+            converted = subprocess.run(
+                [sys.executable, str(CONVERTER), "--output", str(output), "-"],
+                input=SAMPLE,
+                check=True,
+                capture_output=True,
+                text=False,
+            )
+            command = next(
+                line.removeprefix("GDB: ")
+                for line in converted.stdout.decode().splitlines()
+                if line.startswith("GDB: ")
+            )
+            loaded = subprocess.run(
+                [
+                    "gdb-multiarch",
+                    "-q",
+                    "-nx",
+                    "-batch",
+                    "-ex",
+                    "set architecture mips:isa32r2",
+                    "-ex",
+                    "set endian little",
+                    "-ex",
+                    command,
+                    "-ex",
+                    "info address ret_from_exception",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("0x80008400", loaded.stdout)
 
 
 if __name__ == "__main__":
