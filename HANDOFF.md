@@ -3,7 +3,7 @@
 This tree builds one MIPS kernel GDB stub from target profiles kept under
 `targets/`. The default `tplink-c20-v6` profile preserves the established
 Linux 2.6.36 behavior. `asus-rt-ax53u` adds the Linux 4.4.198 SMP compatibility
-path but remains an offline candidate until the physical router is available.
+path, verified on a four-CPU MT7621 router as well as QEMU.
 
 ## Implemented debugger surface
 
@@ -25,7 +25,7 @@ checksums, retransmission, and bounded packet parsing.
 | Profile | Kernel | CPU model | Topology | Cache maintenance | Watchpoints | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | `tplink-c20-v6` | 2.6.36 | MT7628 / 24Kc | UP | local MIPS cache ops | enabled | live verified |
-| `asus-rt-ax53u` | 4.4.198 | MT7621 / 1004Kc | SMP | exported global `flush_icache_range` | disabled pending live SMP fan-out | offline candidate |
+| `asus-rt-ax53u` | 4.4.198 | MT7621 / 1004Kc | SMP | exported global `flush_icache_range` | disabled; no per-CPU fan-out | live verified |
 
 Every profile pins its toolchain, kernel source, configuration scripts,
 vermagic, ELF flags, expected undefined kernel exports, output path, and QEMU
@@ -35,8 +35,8 @@ the built artifact and rejects dependency drift.
 
 The ASUS profile uses a pinned public SWRT Linux 4.4.198 scaffold because an
 exact vendor build tree is unavailable. Its module ABI, release, SMP config,
-MIPS flags, and unresolved exports match the locally extracted firmware
-evidence, but none of that is represented as a live-hardware pass.
+MIPS flags, and unresolved exports match the locally extracted firmware and
+were accepted by the live vendor kernel.
 
 ## Exception and breakpoint design
 
@@ -70,10 +70,11 @@ locals, source lines, or stable module relocation addresses.
 
 The automated contract is documented in [TESTING.md](TESTING.md). Both profiles
 must pass host unit tests, repeated cold QEMU boots, stock GDB operations, and
-the real `pygdbmi-mcp` stdio client before release. TP-Link additionally has
-physical-router coverage from the original implementation. ASUS still requires
-the same live qualification, especially global cache visibility, vector restore,
-SMP trap collisions, and per-CPU hardware watches, before its status is changed.
+the real `pygdbmi-mcp` stdio client before release. Both profiles have physical
+router coverage. ASUS was exercised across repeated loads, relocations, vector
+restoration, cold reboot, parser abuse, breakpoint capacity, SMP collisions,
+branch stepping, disconnect recovery, and symbolized MCP. Hardware watchpoints
+remain outside its supported surface until per-CPU fan-out is implemented.
 
 The listener has no authentication or encryption. It is suitable only for an
 isolated lab network, and a debugger must detach before the module is managed or

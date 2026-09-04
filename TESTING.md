@@ -36,11 +36,25 @@ registers, disassembly, memory, break/continue/step, interrupt, and target-aware
 detach. The standalone MCP test also accepts generated symbol JSON and ELF
 files and then verifies import, named breakpoints, and symbolized stop context.
 
+An already-loaded physical target can be exercised with the same clients. Read
+the `point`, `watch`, and `memory` addresses from the module's `selftest=1` log:
+
+```sh
+python3 tests/live_integration.py \
+  --host ROUTER_IP --point 0xPOINT --watch 0xWATCH --memory 0xMEMORY \
+  --watchpoints disabled --capacity-test
+```
+
+Add `--mcp-python`, `--mcp-executable`, `--symbols-json`, and `--symbols-elf`
+to include the real MCP server and named-symbol workflow. The live harness does
+not deploy or manage the module.
+
 QEMU's `34Kf` model exposes no usable IRW bits in its CP0 Watch registers, so
-the hardware-watchpoint case reports an explicit skip rather than a false pass.
+the hardware-watchpoint case reports an explicit target/profile rejection skip
+rather than a false pass.
 The TP-Link watchpoint modes were verified on physical hardware. The ASUS
-profile intentionally keeps watchpoints disabled until per-CPU installation is
-tested on the actual MT7621.
+profile keeps watchpoints disabled because cross-CPU CP0 register programming
+is not implemented; rejection was verified on the actual MT7621.
 
 Before using any new profile on hardware, verify the exact kernel release,
 vermagic, ELF ABI flags, required exported symbols, exception-vector decoder,

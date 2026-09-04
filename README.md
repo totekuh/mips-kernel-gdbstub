@@ -7,7 +7,7 @@ managed on the device is deliberately outside this project.
 Supported profiles:
 
 - `tplink-c20-v6` — TP-Link Archer C20 V6 EU, Linux 2.6.36, live verified
-- `asus-rt-ax53u` — ASUS RT-AX53U, Linux 4.4.198 SMP, offline candidate
+- `asus-rt-ax53u` — ASUS RT-AX53U, Linux 4.4.198 SMP, live verified
 
 Build with Docker and GNU Make:
 
@@ -32,9 +32,9 @@ target remote ROUTER_IP:4447
 ```
 
 Registers, memory, software breakpoints, instruction stepping, Ctrl-C, detach,
-and reconnect are supported. TP-Link also has live-verified CP0 watchpoints;
-ASUS watchpoints remain disabled until their per-CPU SMP behavior is verified
-on hardware.
+and reconnect are supported. TP-Link also has live-verified CP0 watchpoints.
+ASUS watchpoints are deliberately disabled because this stub does not program
+the per-CPU CP0 Watch registers across all four CPUs.
 
 For runtime symbols, save the target's `/proc/kallsyms` locally and run
 `make symbols KALLSYMS=/path/to/kallsyms`. This creates an ELF for ordinary

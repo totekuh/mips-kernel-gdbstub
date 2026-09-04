@@ -1,5 +1,5 @@
 TARGET_NAME := ASUS RT-AX53U
-TARGET_STATUS := offline-candidate
+TARGET_STATUS := live-verified
 TARGET_OUTDIR := output/asus-rt-ax53u
 IMAGE_TAG := asus-rt-ax53u-gcc-5.4.0-linux-4.4.198-r1
 

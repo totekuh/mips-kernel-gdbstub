@@ -109,14 +109,21 @@ def assert_guest_log(log: Path, required: list[str]) -> None:
             raise AssertionError(f"guest log lacks {evidence!r}\n{text[-12000:]}")
 
 
-def run_gdb(gdb: str, port: int, point: str, memory: str, timeout: float) -> None:
+def run_gdb(
+    gdb: str,
+    host: str,
+    port: int,
+    point: str,
+    memory: str,
+    timeout: float,
+) -> None:
     commands = f"""
 set pagination off
 set confirm off
 set architecture mips:isa32r2
 set endian little
 set mipsfpu none
-target remote 127.0.0.1:{port}
+target remote {host}:{port}
 info registers pc sp a0
 x/6i {point}
 set {{unsigned int}}{memory} = 0xdeadbeef
@@ -128,6 +135,13 @@ break *{point}
 continue
 info registers pc sp
 stepi
+info registers pc
+stepi
+info registers pc
+stepi
+info registers pc
+stepi
+info registers pc
 delete breakpoints
 detach
 quit
@@ -155,7 +169,7 @@ quit
 
 
 def run_gdb_watchpoint(
-    gdb: str, port: int, watch: str, timeout: float
+    gdb: str, host: str, port: int, watch: str, timeout: float
 ) -> bool:
     commands = f"""
 set pagination off
@@ -163,7 +177,7 @@ set confirm off
 set architecture mips:isa32r2
 set endian little
 set mipsfpu none
-target remote 127.0.0.1:{port}
+target remote {host}:{port}
 watch *(unsigned int *){watch}
 continue
 stepi
@@ -190,7 +204,7 @@ quit
         or "Could not insert hardware breakpoints" in transcript
     )
     if unavailable:
-        print("QEMU watchpoints: SKIP (emulated CPU has no writable IRW bits)")
+        print("Hardware watchpoints: SKIP (target/profile rejected insertion)")
         return False
     if result.returncode:
         raise RuntimeError(f"GDB watchpoint regression failed\n{transcript}")
@@ -201,8 +215,8 @@ quit
     return True
 
 
-def run_rsp_interrupt(port: int) -> None:
-    rsp = RSP("127.0.0.1", port)
+def run_rsp_interrupt(host: str, port: int) -> None:
+    rsp = RSP(host, port)
     try:
         if "PacketSize=fff" not in rsp.send("qSupported"):
             raise AssertionError("interrupt session negotiation failed")
@@ -228,26 +242,37 @@ def run_mcp(
     python: str,
     executable: str,
     gdb: str,
+    host: str,
     port: int,
     point: str,
     watch: str,
     memory: str,
     timeout: float,
+    *,
+    skip_watchpoints: bool = True,
+    symbols_json: str | None = None,
+    symbols_elf: str | None = None,
 ) -> None:
     script = Path(__file__).with_name("pygdbmi_mcp_smoke.py")
+    command = [
+        python,
+        os.fspath(script),
+        "--host", host,
+        "--port", str(port),
+        "--point", point,
+        "--watch", watch,
+        "--memory", memory,
+        "--mcp-executable", executable,
+        "--gdb", gdb,
+    ]
+    if skip_watchpoints:
+        command.append("--skip-watchpoints")
+    if symbols_json and symbols_elf:
+        command.extend(
+            ["--symbols-json", symbols_json, "--symbols-elf", symbols_elf]
+        )
     result = subprocess.run(
-        [
-            python,
-            os.fspath(script),
-            "--host", "127.0.0.1",
-            "--port", str(port),
-            "--point", point,
-            "--watch", watch,
-            "--memory", memory,
-            "--mcp-executable", executable,
-            "--gdb", gdb,
-            "--skip-watchpoints",
-        ],
+        command,
         text=True,
         capture_output=True,
         timeout=timeout,
@@ -311,19 +336,25 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     check=True,
                     timeout=30,
                 )
-                run_gdb(gdb, port, point, memory, args.gdb_timeout)
-                run_gdb_watchpoint(gdb, port, watch, args.gdb_timeout)
-                run_rsp_interrupt(port)
+                run_gdb(
+                    gdb, "127.0.0.1", port, point, memory, args.gdb_timeout
+                )
+                run_gdb_watchpoint(
+                    gdb, "127.0.0.1", port, watch, args.gdb_timeout
+                )
+                run_rsp_interrupt("127.0.0.1", port)
                 if args.mcp_python:
                     run_mcp(
                         args.mcp_python,
                         args.mcp_executable,
                         gdb,
+                        "127.0.0.1",
                         port,
                         point,
                         watch,
                         memory,
                         args.mcp_timeout,
+                        skip_watchpoints=True,
                     )
                 assert_guest_log(log, args.expect_log)
                 print(
