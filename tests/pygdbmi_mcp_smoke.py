@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import sys
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -69,7 +71,9 @@ async def exercise(args: argparse.Namespace) -> None:
                 "gdb_stop",
             }
             if args.symbols_json:
-                required.update({"gdb_command", "gdb_load_symbols_json"})
+                required.update(
+                    {"gdb_command", "gdb_context", "gdb_load_symbols_json"}
+                )
             if missing := required - tool_names:
                 raise AssertionError(f"MCP tool catalog is missing {sorted(missing)}")
 
@@ -126,6 +130,9 @@ async def exercise(args: argparse.Namespace) -> None:
                     raise AssertionError("connect profile did not produce a real stop")
 
                 if args.symbols_json:
+                    expected_symbols = len(
+                        json.loads(Path(args.symbols_json).read_text(encoding="utf-8"))
+                    )
                     imported = await call(
                         "kernel symbol import",
                         "gdb_load_symbols_json",
@@ -136,9 +143,13 @@ async def exercise(args: argparse.Namespace) -> None:
                             "binary_path": args.symbols_elf,
                         },
                     )
-                    if int(imported["result"].get("accepted", 0)) < 1000:
+                    accepted = int(imported["result"].get("accepted", 0))
+                    rejected = int(imported["result"].get("rejected", 0))
+                    if accepted != expected_symbols or rejected:
                         raise AssertionError(
-                            f"kernel symbol import was suspiciously small: {imported}"
+                            "kernel symbol import lost entries "
+                            f"(expected={expected_symbols}, accepted={accepted}, "
+                            f"rejected={rejected}): {imported}"
                         )
                     lookup = await call(
                         "kernel symbol lookup",
@@ -173,7 +184,14 @@ async def exercise(args: argparse.Namespace) -> None:
                 breakpoint = await call(
                     "breakpoint",
                     "gdb_breakpoint",
-                    {"session_id": session_id, "location": f"*{args.point}"},
+                    {
+                        "session_id": session_id,
+                        "location": (
+                            "kgdbstub_selftest_point"
+                            if args.symbols_json
+                            else f"*{args.point}"
+                        ),
+                    },
                 )
                 breakpoint_number = int(find_key(breakpoint["result"], "number"))
                 baseline = breakpoint["session"]["stop_id"]
@@ -183,6 +201,22 @@ async def exercise(args: argparse.Namespace) -> None:
                     {"session_id": session_id},
                 )
                 stopped = await wait_after(baseline, "breakpoint stop")
+                if args.symbols_json:
+                    context = await call(
+                        "symbolized stop context",
+                        "gdb_context",
+                        {
+                            "session_id": session_id,
+                            "backtrace_depth": 3,
+                            "instruction_count": 3,
+                            "register_set": "general",
+                            "include_locals": False,
+                        },
+                    )
+                    if "kgdbstub_selftest_point" not in str(context["result"]):
+                        raise AssertionError(
+                            f"breakpoint context was not symbolized: {context}"
+                        )
 
                 await call(
                     "memory read",

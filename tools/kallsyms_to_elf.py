@@ -20,6 +20,10 @@ ELF_HEADER_SIZE = 52
 SECTION_HEADER_SIZE = 40
 ELF_FLAGS_MIPS32R2_O32 = 0x70001001
 SHN_ABS = 0xFFF1
+MAX_INPUT_BYTES = 64 * 1024 * 1024
+MAX_SYMBOLS = 100_000
+MAX_ELF_SECTIONS = 0xFF00
+ELF32_ADDRESS_LIMIT = 1 << 32
 
 KALLSYMS_LINE = re.compile(
     r"^\s*([0-9a-fA-F]+)\s+(\S)\s+(\S+)(?:\s+\[([^\]]+)\])?\s*$"
@@ -92,6 +96,8 @@ class RuntimeSection:
 
 
 def parse_kallsyms(data: bytes, *, strict: bool = False) -> ParseResult:
+    if len(data) > MAX_INPUT_BYTES:
+        raise ValueError(f"kallsyms input exceeds {MAX_INPUT_BYTES // (1024 * 1024)} MiB")
     symbols: list[Symbol] = []
     seen: set[Symbol] = set()
     ignored = 0
@@ -122,6 +128,8 @@ def parse_kallsyms(data: bytes, *, strict: bool = False) -> ParseResult:
             continue
         seen.add(symbol)
         symbols.append(symbol)
+        if len(symbols) > MAX_SYMBOLS:
+            raise ValueError(f"kallsyms input exceeds {MAX_SYMBOLS} symbols")
 
     if not symbols:
         suffix = " (all addresses were zero)" if zeroes else ""
@@ -177,17 +185,25 @@ def _runtime_sections(
             name = f"{base_name}.{digest}"
         used_names.add(name)
         start = min(item.address for item in entries) & ~3
-        end = max(
-            item.address + max(4, sizes.get((image, category, item.address), 0))
-            for item in entries
+        end = min(
+            ELF32_ADDRESS_LIMIT,
+            max(
+                item.address + max(4, sizes.get((image, category, item.address), 0))
+                for item in entries
+            ),
         )
+        size = end - start
+        if size > 0xFFFFFFFF:
+            raise ValueError(
+                f"{image} {category} symbols span too much of the ELF32 address space"
+            )
         sections.append(
             RuntimeSection(
                 name=name,
                 image=image,
                 category=category,
                 address=start,
-                size=end - start,
+                size=size,
                 flags=flags_by_category[category],
             )
         )
@@ -211,8 +227,12 @@ def _align(value: int, alignment: int) -> int:
 
 
 def build_elf(symbols: list[Symbol]) -> bytes:
+    if not symbols:
+        raise ValueError("cannot build an ELF without symbols")
     sizes = _symbol_sizes(symbols)
     runtime_sections = _runtime_sections(symbols, sizes)
+    if len(runtime_sections) + 4 >= MAX_ELF_SECTIONS:
+        raise ValueError("too many kernel/module sections for ELF32")
     section_index = {
         (section.image, section.category): index
         for index, section in enumerate(runtime_sections, 1)
@@ -397,6 +417,14 @@ def _default_sidecar(output: Path, suffix: str) -> Path:
     return output.with_suffix(suffix)
 
 
+def _validate_paths(source: Path | None, outputs: list[Path]) -> None:
+    resolved_outputs = [path.resolve() for path in outputs]
+    if len(set(resolved_outputs)) != len(resolved_outputs):
+        raise ValueError("ELF, JSON, and manifest output paths must be distinct")
+    if source is not None and source.resolve() in resolved_outputs:
+        raise ValueError("an output path would overwrite the kallsyms input")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", help="kallsyms snapshot, or - for standard input")
@@ -410,19 +438,25 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    source_name = "stdin" if args.input == "-" else str(Path(args.input).resolve())
-    source = sys.stdin.buffer.read() if args.input == "-" else Path(args.input).read_bytes()
+    input_path = None if args.input == "-" else Path(args.input).expanduser()
+    source_name = "stdin" if input_path is None else str(input_path.resolve())
+    source = sys.stdin.buffer.read() if input_path is None else input_path.read_bytes()
     parsed = parse_kallsyms(source, strict=args.strict)
     sizes = _symbol_sizes(parsed.symbols)
     elf = build_elf(parsed.symbols)
 
-    output = Path(args.output)
-    json_path = Path(args.json_path) if args.json_path else _default_sidecar(output, ".json")
+    output = Path(args.output).expanduser()
+    json_path = (
+        Path(args.json_path).expanduser()
+        if args.json_path
+        else _default_sidecar(output, ".json")
+    )
     manifest_path = (
-        Path(args.manifest)
+        Path(args.manifest).expanduser()
         if args.manifest
         else output.with_name(f"{output.stem}.manifest.json")
     )
+    _validate_paths(input_path, [output, json_path, manifest_path])
     json_data = (json.dumps(_json_symbols(parsed.symbols, sizes), indent=2) + "\n").encode()
 
     owners = Counter(symbol.image for symbol in parsed.symbols)

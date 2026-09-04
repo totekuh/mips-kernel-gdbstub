@@ -77,8 +77,10 @@ python3 tests/pygdbmi_mcp_smoke.py \
 ```
 
 The test launches the actual MCP stdio server, validates its live tool catalog,
-and exercises register reads, disassembly, memory access, breakpoints,
-watchpoints, stepping, asynchronous interrupt, and target-aware detach.
+requires every JSON symbol to import without rejection, sets a breakpoint by
+its imported name, verifies a symbolized stop context, and exercises register
+reads, disassembly, memory access, watchpoints, stepping, asynchronous
+interrupt, and target-aware detach.
 
 ## Repetition and recovery
 
