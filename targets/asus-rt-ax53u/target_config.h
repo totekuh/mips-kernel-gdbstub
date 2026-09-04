@@ -5,7 +5,6 @@
 #define KGDBSTUB_EXPECTED_RELEASE "4.4.198"
 #define KGDBSTUB_TARGET_SMP 1
 #define KGDBSTUB_GLOBAL_ICACHE_FLUSH 1
-/* CP0 Watch registers are per-CPU; cross-CPU programming is not implemented. */
-#define KGDBSTUB_HW_WATCHPOINTS 0
+#define KGDBSTUB_HW_WATCHPOINTS 1
 
 #endif

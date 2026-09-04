@@ -17,7 +17,8 @@ checksum recovery, packet bounds, attach/detach/reconnect, registers, memory
 read/write, disassembly, software breakpoints, continue, instruction-step, and
 asynchronous Ctrl-C through stock `gdb-multiarch` plus the raw RSP client.
 The ASUS guest runs with two emulated CPUs so the SMP guards and exception-hook
-path are exercised.
+path are exercised. Its deterministic selftest also forces both CPUs into the
+same software breakpoint before allowing either trap to proceed.
 For SMP profiles, `qemu-test` also starts a one-CPU guest and requires the
 runtime target guard to reject module insertion. Successful runs are rejected
 if the console contains a kernel oops, panic, warning trace, stub failure, or
@@ -42,8 +43,15 @@ the `point`, `watch`, and `memory` addresses from the module's `selftest=1` log:
 ```sh
 python3 tests/live_integration.py \
   --host ROUTER_IP --point 0xPOINT --watch 0xWATCH --memory 0xMEMORY \
-  --watchpoints disabled --capacity-test
+  --watchpoints enabled --capacity-test
 ```
+
+For an SMP collision run, also pass the six `break_*` and `watch_*` addresses
+printed on that selftest line plus `--expected-cpu-mask`; for the four-core ASUS
+target the expected mask is `0xf`. This deterministically collides every online
+CPU on one software breakpoint and each of Z2, Z3, and Z4. The live suite also
+checks hardware-slot capacity/reuse and drops a connection while an armed
+watchpoint is running to verify cleanup.
 
 Add `--mcp-python`, `--mcp-executable`, `--symbols-json`, and `--symbols-elf`
 to include the real MCP server and named-symbol workflow. The live harness does
@@ -52,9 +60,10 @@ not deploy or manage the module.
 QEMU's `34Kf` model exposes no usable IRW bits in its CP0 Watch registers, so
 the hardware-watchpoint case reports an explicit target/profile rejection skip
 rather than a false pass.
-The TP-Link watchpoint modes were verified on physical hardware. The ASUS
-profile keeps watchpoints disabled because cross-CPU CP0 register programming
-is not implemented; rejection was verified on the actual MT7621.
+All three watchpoint modes were verified on both physical targets. The ASUS
+profile programs and clears every online CPU synchronously and was verified with
+four-way simultaneous hits. Its MT7621 exposes two R/W-capable slots; the other
+two slots accept instruction matches only and are skipped by the allocator.
 
 Before using any new profile on hardware, verify the exact kernel release,
 vermagic, ELF ABI flags, required exported symbols, exception-vector decoder,

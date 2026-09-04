@@ -32,9 +32,10 @@ target remote ROUTER_IP:4447
 ```
 
 Registers, memory, software breakpoints, instruction stepping, Ctrl-C, detach,
-and reconnect are supported. TP-Link also has live-verified CP0 watchpoints.
-ASUS watchpoints are deliberately disabled because this stub does not program
-the per-CPU CP0 Watch registers across all four CPUs.
+and reconnect are supported. CP0 write/read/access watchpoints are live verified
+on both routers. The ASUS path synchronizes the per-CPU Watch registers across
+all four MT7621 CPUs; that CPU exposes two usable data-watch slots. MIPS hardware
+watchpoints operate on an eight-byte minimum address granule.
 
 For runtime symbols, save the target's `/proc/kallsyms` locally and run
 `make symbols KALLSYMS=/path/to/kallsyms`. This creates an ELF for ordinary

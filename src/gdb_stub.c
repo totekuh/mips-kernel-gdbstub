@@ -321,6 +321,8 @@ static int handle_stop_reason(void)
 		return 0;
 	}
 	if (kgdb.stop_kind == KGDB_STOP_WATCH) {
+		/* The trap owner can only disable its local CP0 registers. */
+		hwwp_disable_cpus();
 		watch_kind = kgdb.watch_type == 2 ? "rwatch" :
 			     kgdb.watch_type == 3 ? "awatch" : "watch";
 		snprintf(txbuf, RSP_BUFSZ, "T%02x%s:%lx;thread:1;",
@@ -488,13 +490,16 @@ static int set_resume_address(const char *args)
 
 static int handle_resume(const char *args, int step)
 {
-	int ret, defer_watch;
+	int ret, defer_watch, sync_watch;
 
 	if (!kgdb.stopped) {
 		if (step) {
 			rsp_reply("E01");
 			return CMD_KEEP_GOING;
 		}
+		/* Test rendezvous can be prepared while the target is running. */
+		selftest_release_break_workers();
+		selftest_release_watch_workers();
 		return CMD_WAIT_STOP;
 	}
 	ret = set_resume_address(args);
@@ -520,6 +525,15 @@ static int handle_resume(const char *args, int step)
 	/* The trapped task, not the server task, activates CPU-global WatchLo. */
 	if (!defer_watch && hwwp_any_active())
 		kgdb.resume_rearm_watch = 1;
+	/* UP targets retain the original exception-owner-only activation path. */
+	sync_watch = KGDBSTUB_TARGET_SMP && kgdb.resume_rearm_watch;
+	if (sync_watch) {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 13, 0)
+		reinit_completion(&kgdb.resumed_event);
+#else
+		INIT_COMPLETION(kgdb.resumed_event);
+#endif
+	}
 	/*
 	 * A breakpoint/watchpoint can fire after GDB installs it but before GDB
 	 * sends its resume packet.  In that case the target is already sleeping
@@ -530,6 +544,26 @@ static int handle_resume(const char *args, int step)
 	 */
 	try_wait_for_completion(&kgdb.stop_event);
 	complete(&kgdb.resume_event);
+	if (sync_watch) {
+		if (!wait_for_completion_timeout(&kgdb.resumed_event, 2 * HZ)) {
+			printk(KERN_ERR
+			       "kgdbstub: target did not publish watchpoint resume\n");
+			hwwp_disable_cpus();
+			kgdbstub_request_interrupt();
+		} else if (READ_ONCE(kgdb.stopped)) {
+			/* It hit again before fan-out; keep every other CPU disabled. */
+			hwwp_disable_cpus();
+		} else {
+			ret = hwwp_sync_cpus();
+			if (ret) {
+				printk(KERN_ERR
+				       "kgdbstub: failed to arm watchpoints on all CPUs\n");
+				hwwp_disable_cpus();
+				kgdbstub_request_interrupt();
+			} else
+				selftest_release_watch_workers();
+		}
+	}
 	return CMD_WAIT_STOP;
 }
 
@@ -889,6 +923,7 @@ static int __init kgdbstub_init(void)
 	memset(&kgdb, 0, sizeof(kgdb));
 	init_completion(&kgdb.stop_event);
 	init_completion(&kgdb.resume_event);
+	init_completion(&kgdb.resumed_event);
 	kgdb.signal = 5;
 	ret = bp_init();
 	if (ret)

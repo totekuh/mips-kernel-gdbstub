@@ -19,6 +19,7 @@ kernel_sock_shutdown
 kfree
 kmalloc_caches
 kmem_cache_alloc
+kthread_bind
 kthread_create_on_node
 kthread_should_stop
 kthread_stop
@@ -28,12 +29,14 @@ memset
 msleep
 mutex_lock
 mutex_unlock
+on_each_cpu
 param_ops_int
 param_ops_ulong
 printk
 probe_kernel_read
 probe_kernel_write
 schedule_timeout
+set_cpus_allowed_ptr
 snprintf
 sock_create_kern
 sock_release

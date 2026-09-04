@@ -319,14 +319,16 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 
 	if (exception_code == 9) {
 		addr = break_address(regs);
+		selftest_record_break(addr);
 #if KGDBSTUB_TARGET_SMP
 		if (!trap_try_claim()) {
 			if (kgdb.step_active && addr == kgdb.step_addr &&
 			    wait_for_finished_step(addr))
 				return 1;
 			if (bp_is_registered(addr) &&
-			    wait_for_suspended_breakpoint(addr))
+			    wait_for_suspended_breakpoint(addr)) {
 				return 1;
+			}
 			/* A raced attach interrupt is redundant once another CPU owns GDB. */
 			if (kgdbstub_claim_interrupt(addr)) {
 				regs->cp0_epc = addr + 4;
@@ -373,9 +375,12 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 			return 0;
 		}
 	} else if (exception_code == 23) {
-		if (!hwwp_any_active() || !trap_try_claim())
+		if (!hwwp_any_active())
 			return 0;
 		addr = hwwp_hit_addr();
+		selftest_record_watch(addr);
+		if (!trap_try_claim())
+			return 0;
 		kgdb.watch_type = hwwp_hit_type();
 		if (read_c0_cause() & CAUSEF_WP)
 			write_c0_cause(read_c0_cause() ^ CAUSEF_WP);
@@ -464,7 +469,10 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 	kgdb.stopped = 0;
 	local_irq_restore(flags);
 	trap_release();
+	complete(&kgdb.resumed_event);
 	flush_deferred_insns();
+	/* Release deterministic workers only after every CPU sees rearmed code. */
+	selftest_release_break_workers();
 	return 1;
 }
 

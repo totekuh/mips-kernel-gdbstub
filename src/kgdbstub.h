@@ -18,6 +18,15 @@
 
 #include "target_config.h"
 
+/* Linux 2.6.36 predates the READ_ONCE/WRITE_ONCE spellings. */
+#ifndef READ_ONCE
+#define READ_ONCE(x) (*(volatile typeof(x) *)&(x))
+#endif
+#ifndef WRITE_ONCE
+#define WRITE_ONCE(x, val) \
+	do { (*(volatile typeof(x) *)&(x)) = (val); } while (0)
+#endif
+
 /* MIPS32 register file — 32 GPRs + HI, LO, Status, BadVAddr, Cause, PC. */
 #define NUM_GPR    32
 #define REG_HI     32
@@ -43,6 +52,7 @@ struct kgdb_state {
 	int           signal;           /* POSIX signal to report (SIGTRAP=5) */
 	struct completion stop_event;   /* trap handler -> gdb thread */
 	struct completion resume_event; /* gdb thread -> trap handler */
+	struct completion resumed_event; /* trap handler -> gdb thread */
 	int           step_active;      /* single-step temp breakpoint is set */
 	int           step_emulated;    /* stepping through the private trampoline */
 	unsigned long step_addr;        /* address of temp breakpoint */
@@ -99,6 +109,8 @@ int  hwwp_hit_type(void);
 void hwwp_disable_all(void);
 void hwwp_rearm_all(void);
 void hwwp_clear_all(void);
+int  hwwp_sync_cpus(void);
+void hwwp_disable_cpus(void);
 
 /* Cache flush after instruction patching */
 void flush_insn(unsigned long addr);
@@ -118,5 +130,9 @@ int selftest_start(void);
 void selftest_stop(void);
 int kgdbstub_request_interrupt(void);
 int kgdbstub_claim_interrupt(unsigned long addr);
+void selftest_record_break(unsigned long addr);
+void selftest_record_watch(unsigned long addr);
+void selftest_release_break_workers(void);
+void selftest_release_watch_workers(void);
 
 #endif /* KGDBSTUB_H */

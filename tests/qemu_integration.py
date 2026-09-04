@@ -14,14 +14,21 @@ import time
 from pathlib import Path
 
 from rsp_smoke import RSP
+from smp_collision import run_smp_break_collision
 
 SELFTEST_RE = re.compile(
     rb"kgdbstub: selftest point=([0-9a-fA-F]+) watch=([0-9a-fA-F]+) "
     rb"memory=([0-9a-fA-F]+)"
 )
+SMP_SELFTEST_RE = re.compile(
+    rb"break_cpus=([0-9a-fA-F]+) break_epoch=([0-9a-fA-F]+) "
+    rb"break_ready=([0-9a-fA-F]+) watch_cpus=([0-9a-fA-F]+) "
+    rb"watch_epoch=([0-9a-fA-F]+) watch_ready=([0-9a-fA-F]+)"
+)
 KERNEL_FAILURE_RE = re.compile(
     rb"(?:Kernel panic|BUG:|WARNING:|Oops|Unable to handle kernel|"
-    rb"---\[ end trace|cut here|kgdbstub: failed|target did not resume)",
+    rb"---\[ end trace|cut here|soft lockup|hard LOCKUP|rcu[^\n]*stall|"
+    rb"hung task|blocked for more than|kgdbstub: failed|target did not resume)",
     re.IGNORECASE,
 )
 
@@ -67,6 +74,13 @@ def wait_for_port(port: int, timeout: float) -> None:
     raise TimeoutError(f"GDB port {port} did not open")
 
 
+def smp_selftest_addresses(log: Path) -> tuple[int, ...]:
+    match = SMP_SELFTEST_RE.search(log.read_bytes())
+    if not match:
+        raise AssertionError("guest log lacks SMP self-test control addresses")
+    return tuple(int(group, 16) for group in match.groups())
+
+
 def wait_for_load_error(
     log: Path,
     process: subprocess.Popen[bytes],
@@ -98,7 +112,9 @@ def wait_for_load_error(
 
 def assert_guest_log(log: Path, required: list[str]) -> None:
     data = log.read_bytes()
-    if failure := KERNEL_FAILURE_RE.search(data):
+    marker = data.find(b"kgdbstub: target=")
+    module_log = data[marker:] if marker >= 0 else data
+    if failure := KERNEL_FAILURE_RE.search(module_log):
         raise AssertionError(
             f"dangerous guest log signature: {failure.group().decode()}\n"
             f"{data[-12000:].decode(errors='replace')}"
@@ -296,6 +312,9 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
             process = subprocess.Popen(
                 [
                     qemu,
+                    # MIPS MT shares Count across VPEs.  Virtual time keeps
+                    # old kernels from starving RCU and one logical CPU.
+                    "-icount", "auto",
                     "-M", "malta",
                     "-cpu", args.cpu,
                     "-smp", str(args.smp),
@@ -327,6 +346,20 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     log, process, args.boot_timeout
                 )
                 wait_for_port(port, 10)
+                if args.smp > 1:
+                    break_cpus, break_epoch, break_ready, *_ = (
+                        smp_selftest_addresses(log)
+                    )
+                    run_smp_break_collision(
+                        "127.0.0.1",
+                        port,
+                        int(point, 0),
+                        break_cpus,
+                        break_epoch,
+                        break_ready,
+                        (1 << args.smp) - 1,
+                        int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
+                    )
                 subprocess.run(
                     [
                         os.fspath(Path(__file__).with_name("rsp_smoke.py")),

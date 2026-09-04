@@ -54,7 +54,7 @@ all: extract
 
 help:
 	@echo "make                         — build the proven TP-Link module"
-	@echo "make TARGET=asus-rt-ax53u    — build the offline ASUS candidate"
+	@echo "make TARGET=asus-rt-ax53u    — build the live-verified ASUS module"
 	@echo "make list-targets            — show target profiles"
 	@echo "make verify [TARGET=...]     — verify the existing artifact"
 	@echo "make test                    — run host-side unit tests"

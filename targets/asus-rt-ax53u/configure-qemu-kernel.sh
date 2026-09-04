@@ -35,6 +35,12 @@ scripts/config --disable MIPS_MT_SMTC
 scripts/config --disable MIPS_MT_DISABLED
 scripts/config --set-val NR_CPUS 2
 scripts/config --disable PREEMPT
+# QEMU's emulated 34K VPE clock starves the secondary scheduler tick in
+# tickless mode on this old kernel.  Periodic ticks keep SMP/RCU deterministic.
+scripts/config --disable NO_HZ
+scripts/config --disable NO_HZ_IDLE
+scripts/config --enable HZ_PERIODIC
+scripts/config --disable MIPS_MT_FPAFF
 scripts/config --enable CPU_MIPS32_R2
 scripts/config --disable CPU_MIPS32_R1
 scripts/config --disable 64BIT

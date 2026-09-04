@@ -5,6 +5,7 @@
 #include <linux/uaccess.h>
 #include <linux/spinlock.h>
 #include <linux/irqflags.h>
+#include <linux/smp.h>
 #include <asm/mipsregs.h>
 #include <asm/hazards.h>
 
@@ -509,40 +510,102 @@ static unsigned long read_watchhi(int slot)
 	return 0;
 }
 
+struct hwwp_cpu_image {
+	struct hw_watchpoint slots[4];
+	int arm;
+	int probe;
+	unsigned long visited_cpus;
+	unsigned long failed_cpus;
+};
+
+static void hwwp_apply_cpu(void *data)
+{
+	struct hwwp_cpu_image *image = data;
+	unsigned long actual_lo;
+	int cpu = smp_processor_id();
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		write_watchlo(i, 0);
+		if (!image->slots[i].active || (!image->arm && !image->probe)) {
+			write_watchhi(i, 0x40000007);
+			continue;
+		}
+		write_watchlo(i, (image->slots[i].addr & ~7UL) |
+				      (image->slots[i].type & 3));
+		/* Match the architecture's install order, then clear stale IRW. */
+		write_watchhi(i, 0x40000007);
+		actual_lo = read_watchlo(i);
+		if ((actual_lo & image->slots[i].type) !=
+		    image->slots[i].type)
+			set_bit(cpu, &image->failed_cpus);
+		if (!image->arm)
+			write_watchlo(i, 0);
+	}
+	set_bit(cpu, &image->visited_cpus);
+}
+
+static int hwwp_apply_cpus(int arm, int probe, unsigned long *visited)
+{
+	struct hwwp_cpu_image image;
+	unsigned long flags;
+	int ret = 0;
+
+	memset(&image, 0, sizeof(image));
+	image.arm = arm;
+	image.probe = probe;
+	spin_lock_irqsave(&bp_lock, flags);
+	memcpy(image.slots, hwwp_table, sizeof(image.slots));
+	spin_unlock_irqrestore(&bp_lock, flags);
+#if KGDBSTUB_TARGET_SMP
+	ret = on_each_cpu(hwwp_apply_cpu, &image, 1);
+#else
+	hwwp_apply_cpu(&image);
+#endif
+	if (visited)
+		*visited = image.visited_cpus;
+	if (ret || image.failed_cpus)
+		return ret ? ret : -EOPNOTSUPP;
+	return 0;
+}
+
+int hwwp_sync_cpus(void)
+{
+	return hwwp_apply_cpus(1, 1, NULL);
+}
+
+void hwwp_disable_cpus(void)
+{
+	hwwp_apply_cpus(0, 0, NULL);
+}
+
 int hwwp_set(int slot, unsigned long addr, int type)
 {
-	unsigned long flags, actual_lo, actual_hi;
+	unsigned long flags, visited = 0;
+	int ret;
 
 	if (slot < 0 || slot >= 4 || type < 1 || type > 3 ||
 	    !kernel_addr_ok(addr, 1))
 		return -EINVAL;
 
 	spin_lock_irqsave(&bp_lock, flags);
-	/* Writing ones clears stale I/R/W hit bits; G makes the match global. */
-	write_watchlo(slot, 0);
-	write_watchhi(slot, 0x40000007);
-	write_watchlo(slot, (addr & ~7UL) | (type & 3));
-	actual_lo = read_watchlo(slot);
-	actual_hi = read_watchhi(slot);
-	if ((actual_lo & type) != type) {
-		write_watchlo(slot, 0);
-		write_watchhi(slot, 0x40000007);
-		spin_unlock_irqrestore(&bp_lock, flags);
-		printk(KERN_WARNING
-		       "kgdbstub: watch%d lacks requested IRW bits (lo=%08lx)\n",
-		       slot, actual_lo);
-		return -EOPNOTSUPP;
-	}
 	hwwp_table[slot].addr = addr;
 	hwwp_table[slot].type = type;
 	hwwp_table[slot].active = 1;
-	/* Other kernel tasks keep running while GDB owns a stopped frame. */
-	if (kgdb.stopped)
-		write_watchlo(slot, 0);
 	spin_unlock_irqrestore(&bp_lock, flags);
+
+	/* Probe every online CPU, but leave all registers off while stopped. */
+	ret = hwwp_apply_cpus(!READ_ONCE(kgdb.stopped), 1, &visited);
+	if (ret) {
+		spin_lock_irqsave(&bp_lock, flags);
+		memset(&hwwp_table[slot], 0, sizeof(hwwp_table[slot]));
+		spin_unlock_irqrestore(&bp_lock, flags);
+		hwwp_disable_cpus();
+		return ret;
+	}
 	printk(KERN_INFO
-	       "kgdbstub: watch%d addr=%08lx type=%d lo=%08lx hi=%08lx\n",
-	       slot, addr, type, actual_lo, actual_hi);
+	       "kgdbstub: watch%d addr=%08lx type=%d cpus=%08lx\n",
+	       slot, addr, type, visited);
 	return 0;
 }
 
@@ -553,10 +616,9 @@ void hwwp_clear(int slot)
 	if (slot < 0 || slot >= 4)
 		return;
 	spin_lock_irqsave(&bp_lock, flags);
-	write_watchlo(slot, 0);
-	write_watchhi(slot, 0x40000007);
 	memset(&hwwp_table[slot], 0, sizeof(hwwp_table[slot]));
 	spin_unlock_irqrestore(&bp_lock, flags);
+	hwwp_disable_cpus();
 }
 
 int hwwp_add(unsigned long addr, int type)
@@ -676,10 +738,13 @@ void hwwp_rearm_all(void)
 	spin_lock_irqsave(&bp_lock, flags);
 	for (i = 0; i < 4; i++) {
 		write_watchlo(i, 0);
-		write_watchhi(i, 0x40000007);
-		if (hwwp_table[i].active)
+		if (hwwp_table[i].active) {
 			write_watchlo(i, (hwwp_table[i].addr & ~7UL) |
 					       (hwwp_table[i].type & 3));
+			write_watchhi(i, 0x40000007);
+		} else {
+			write_watchhi(i, 0x40000007);
+		}
 	}
 	spin_unlock_irqrestore(&bp_lock, flags);
 }
@@ -687,15 +752,11 @@ void hwwp_rearm_all(void)
 void hwwp_clear_all(void)
 {
 	unsigned long flags;
-	int i;
 
 	spin_lock_irqsave(&bp_lock, flags);
-	for (i = 0; i < 4; i++) {
-		write_watchlo(i, 0);
-		write_watchhi(i, 0x40000007);
-	}
 	memset(hwwp_table, 0, sizeof(hwwp_table));
 	spin_unlock_irqrestore(&bp_lock, flags);
+	hwwp_disable_cpus();
 }
 #else
 int hwwp_set(int slot, unsigned long addr, int type)
@@ -751,4 +812,14 @@ void hwwp_rearm_all(void)
 void hwwp_clear_all(void)
 {
 }
+
+int hwwp_sync_cpus(void)
+{
+	return -EOPNOTSUPP;
+}
+
+void hwwp_disable_cpus(void)
+{
+}
+
 #endif

@@ -25,7 +25,7 @@ checksums, retransmission, and bounded packet parsing.
 | Profile | Kernel | CPU model | Topology | Cache maintenance | Watchpoints | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | `tplink-c20-v6` | 2.6.36 | MT7628 / 24Kc | UP | local MIPS cache ops | enabled | live verified |
-| `asus-rt-ax53u` | 4.4.198 | MT7621 / 1004Kc | SMP | exported global `flush_icache_range` | disabled; no per-CPU fan-out | live verified |
+| `asus-rt-ax53u` | 4.4.198 | MT7621 / 1004Kc | 4-way SMP | exported global `flush_icache_range` | enabled; two data slots | live verified |
 
 Every profile pins its toolchain, kernel source, configuration scripts,
 vermagic, ELF flags, expected undefined kernel exports, output path, and QEMU
@@ -59,6 +59,13 @@ while the owner is parked. This makes ordinary debugging usable but is not a
 full `stop_machine` debugger. Atomic/interrupt-context traps cannot sleep and
 are automatically stepped onward with a rate-limited warning.
 
+CP0 Watch registers are CPU-local. The SMP resume path snapshots the logical
+watch table, programs every online CPU with `on_each_cpu()`, and clears all CPUs
+again at a stop, removal, disconnect, or unload. Unsupported slot/type pairs are
+probed rather than assumed. The deterministic selftest reserves a complete
+eight-byte MIPS watch granule and uses per-CPU rendezvous controls to prove that
+simultaneous exceptions cannot corrupt the single debugger frame.
+
 ## Build and verification
 
 `make` selects TP-Link; pass `TARGET=asus-rt-ax53u` for ASUS. Artifacts contain
@@ -73,8 +80,8 @@ must pass host unit tests, repeated cold QEMU boots, stock GDB operations, and
 the real `pygdbmi-mcp` stdio client before release. Both profiles have physical
 router coverage. ASUS was exercised across repeated loads, relocations, vector
 restoration, cold reboot, parser abuse, breakpoint capacity, SMP collisions,
-branch stepping, disconnect recovery, and symbolized MCP. Hardware watchpoints
-remain outside its supported surface until per-CPU fan-out is implemented.
+branch stepping, hardware-watch capacity and collisions, live-watch disconnect
+recovery, and symbolized MCP.
 
 The listener has no authentication or encryption. It is suitable only for an
 isolated lab network, and a debugger must detach before the module is managed or
