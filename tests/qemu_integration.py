@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Boot a target profile in QEMU and test its module through real GDB and RSP."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from rsp_smoke import RSP
+
+SELFTEST_RE = re.compile(
+    rb"kgdbstub: selftest point=([0-9a-fA-F]+) watch=([0-9a-fA-F]+) "
+    rb"memory=([0-9a-fA-F]+)"
+)
+KERNEL_FAILURE_RE = re.compile(
+    rb"(?:Kernel panic|BUG:|WARNING:|Oops|Unable to handle kernel|"
+    rb"---\[ end trace|cut here|kgdbstub: failed|target did not resume)",
+    re.IGNORECASE,
+)
+
+
+def free_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def wait_for_guest(
+    log: Path, process: subprocess.Popen[bytes], timeout: float
+) -> tuple[str, str, str]:
+    deadline = time.monotonic() + timeout
+    last = b""
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"QEMU exited with {process.returncode}\n{log.read_text(errors='replace')[-8000:]}"
+            )
+        last = log.read_bytes()
+        failed = re.search(rb"QEMU_KGDBSTUB_(?:OPEN|READ|LOAD)_FAILED", last)
+        if failed:
+            raise RuntimeError(
+                f"guest module loader failed: {failed.group().decode()}\n"
+                f"{last[-8000:].decode(errors='replace')}"
+            )
+        match = SELFTEST_RE.search(last)
+        if match and b"QEMU_KGDBSTUB_READY" in last:
+            return tuple("0x" + group.decode() for group in match.groups())
+        time.sleep(0.1)
+    raise TimeoutError(f"guest did not become ready\n{last[-8000:].decode(errors='replace')}")
+
+
+def wait_for_port(port: int, timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return
+        except OSError:
+            time.sleep(0.1)
+    raise TimeoutError(f"GDB port {port} did not open")
+
+
+def wait_for_load_error(
+    log: Path,
+    process: subprocess.Popen[bytes],
+    expected: str,
+    timeout: float,
+) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        data = log.read_bytes()
+        if b"QEMU_KGDBSTUB_LOAD_FAILED" in data:
+            if expected.encode() not in data:
+                raise AssertionError(
+                    f"module load failed for the wrong reason\n"
+                    f"{data[-8000:].decode(errors='replace')}"
+                )
+            print(f"QEMU target rejection: PASS ({expected})")
+            return
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"QEMU exited before target rejection ({process.returncode})\n"
+                f"{data[-8000:].decode(errors='replace')}"
+            )
+        time.sleep(0.1)
+    raise TimeoutError(
+        f"guest did not reject the module\n"
+        f"{log.read_text(errors='replace')[-8000:]}"
+    )
+
+
+def assert_guest_log(log: Path, required: list[str]) -> None:
+    data = log.read_bytes()
+    if failure := KERNEL_FAILURE_RE.search(data):
+        raise AssertionError(
+            f"dangerous guest log signature: {failure.group().decode()}\n"
+            f"{data[-12000:].decode(errors='replace')}"
+        )
+    text = data.decode(errors="replace")
+    for evidence in required:
+        if evidence not in text:
+            raise AssertionError(f"guest log lacks {evidence!r}\n{text[-12000:]}")
+
+
+def run_gdb(gdb: str, port: int, point: str, memory: str, timeout: float) -> None:
+    commands = f"""
+set pagination off
+set confirm off
+set architecture mips:isa32r2
+set endian little
+set mipsfpu none
+target remote 127.0.0.1:{port}
+info registers pc sp a0
+x/6i {point}
+set {{unsigned int}}{memory} = 0xdeadbeef
+if *(unsigned int *){memory} != 0xdeadbeef
+  echo QEMU_GDB_MEMORY_FAILED\\n
+  quit 1
+end
+break *{point}
+continue
+info registers pc sp
+stepi
+delete breakpoints
+detach
+quit
+"""
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as script:
+        script.write(commands)
+        script_path = script.name
+    try:
+        result = subprocess.run(
+            [gdb, "-q", "--nx", "--batch", "-x", script_path],
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    finally:
+        Path(script_path).unlink(missing_ok=True)
+    transcript = result.stdout + result.stderr
+    if result.returncode or "QEMU_GDB_MEMORY_FAILED" in transcript:
+        raise RuntimeError(f"real GDB regression failed ({result.returncode})\n{transcript}")
+    for evidence in ("Breakpoint 1", "detached"):
+        if evidence.lower() not in transcript.lower():
+            raise RuntimeError(f"GDB transcript lacks {evidence!r}\n{transcript}")
+    print(transcript)
+
+
+def run_gdb_watchpoint(
+    gdb: str, port: int, watch: str, timeout: float
+) -> bool:
+    commands = f"""
+set pagination off
+set confirm off
+set architecture mips:isa32r2
+set endian little
+set mipsfpu none
+target remote 127.0.0.1:{port}
+watch *(unsigned int *){watch}
+continue
+stepi
+delete breakpoints
+detach
+quit
+"""
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as script:
+        script.write(commands)
+        script_path = script.name
+    try:
+        result = subprocess.run(
+            [gdb, "-q", "--nx", "--batch", "-x", script_path],
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    finally:
+        Path(script_path).unlink(missing_ok=True)
+    transcript = result.stdout + result.stderr
+    unavailable = (
+        "Could not insert hardware watchpoint" in transcript
+        or "Could not insert hardware breakpoints" in transcript
+    )
+    if unavailable:
+        print("QEMU watchpoints: SKIP (emulated CPU has no writable IRW bits)")
+        return False
+    if result.returncode:
+        raise RuntimeError(f"GDB watchpoint regression failed\n{transcript}")
+    for evidence in ("watchpoint", "detached"):
+        if evidence.lower() not in transcript.lower():
+            raise RuntimeError(f"watchpoint transcript lacks {evidence!r}\n{transcript}")
+    print(transcript)
+    return True
+
+
+def run_rsp_interrupt(port: int) -> None:
+    rsp = RSP("127.0.0.1", port)
+    try:
+        if "PacketSize=fff" not in rsp.send("qSupported"):
+            raise AssertionError("interrupt session negotiation failed")
+        if not rsp.send("?").startswith("T02"):
+            raise AssertionError("interrupt session initial stop was not SIGINT")
+        rsp.sock.sendall(RSP.frame(b"c"))
+        if rsp._byte() != b"+":
+            raise AssertionError("continue packet was not acknowledged")
+        time.sleep(0.2)
+        rsp.sock.sendall(b"\x03")
+        stop = rsp.recv_reply()
+        rsp.sock.sendall(b"+")
+        if not stop.startswith("T02"):
+            raise AssertionError(f"Ctrl-C stop was not SIGINT: {stop!r}")
+        if rsp.send("D") != "OK":
+            raise AssertionError("interrupt session detach failed")
+    finally:
+        rsp.close()
+    print("RSP asynchronous Ctrl-C: PASS")
+
+
+def run_mcp(
+    python: str,
+    executable: str,
+    gdb: str,
+    port: int,
+    point: str,
+    watch: str,
+    memory: str,
+    timeout: float,
+) -> None:
+    script = Path(__file__).with_name("pygdbmi_mcp_smoke.py")
+    result = subprocess.run(
+        [
+            python,
+            os.fspath(script),
+            "--host", "127.0.0.1",
+            "--port", str(port),
+            "--point", point,
+            "--watch", watch,
+            "--memory", memory,
+            "--mcp-executable", executable,
+            "--gdb", gdb,
+            "--skip-watchpoints",
+        ],
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+    transcript = result.stdout + result.stderr
+    if result.returncode or "pygdbmi-mcp stdio smoke: PASS" not in transcript:
+        raise RuntimeError(
+            f"pygdbmi-mcp regression failed ({result.returncode})\n{transcript}"
+        )
+    print(transcript)
+
+
+def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) -> None:
+    directory = args.directory.resolve()
+    kernel = directory / "vmlinux"
+    port = free_port()
+    with tempfile.TemporaryDirectory(prefix="kgdbstub-qemu-") as temporary:
+        log = Path(temporary) / "console.log"
+        with log.open("wb") as console:
+            process = subprocess.Popen(
+                [
+                    qemu,
+                    "-M", "malta",
+                    "-cpu", args.cpu,
+                    "-smp", str(args.smp),
+                    "-m", "256",
+                    "-kernel", str(kernel),
+                    "-append",
+                    (
+                        "console=ttyS0 rdinit=/init "
+                        "ip=10.0.2.15::10.0.2.2:255.255.255.0:"
+                        "qemu:eth0:off panic=1"
+                    ),
+                    "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:4447",
+                    "-device", "pcnet,netdev=net0",
+                    "-nographic",
+                    "-no-reboot",
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=console,
+                stderr=subprocess.STDOUT,
+                env={**os.environ, "QEMU_AUDIO_DRV": "none"},
+            )
+            try:
+                if args.expect_load_error:
+                    wait_for_load_error(
+                        log, process, args.expect_load_error, args.boot_timeout
+                    )
+                    return
+                point, watch, memory = wait_for_guest(
+                    log, process, args.boot_timeout
+                )
+                wait_for_port(port, 10)
+                subprocess.run(
+                    [
+                        os.fspath(Path(__file__).with_name("rsp_smoke.py")),
+                        "--host", "127.0.0.1",
+                        "--port", str(port),
+                    ],
+                    check=True,
+                    timeout=30,
+                )
+                run_gdb(gdb, port, point, memory, args.gdb_timeout)
+                run_gdb_watchpoint(gdb, port, watch, args.gdb_timeout)
+                run_rsp_interrupt(port)
+                if args.mcp_python:
+                    run_mcp(
+                        args.mcp_python,
+                        args.mcp_executable,
+                        gdb,
+                        port,
+                        point,
+                        watch,
+                        memory,
+                        args.mcp_timeout,
+                    )
+                assert_guest_log(log, args.expect_log)
+                print(
+                    f"QEMU integration round {round_number}: PASS "
+                    f"point={point} watch={watch} memory={memory}"
+                )
+            except Exception:
+                print(log.read_text(errors="replace")[-12000:])
+                raise
+            finally:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--directory", type=Path, default=Path("output/qemu"))
+    parser.add_argument("--qemu", default="qemu-system-mipsel")
+    parser.add_argument("--gdb", default="gdb-multiarch")
+    parser.add_argument("--cpu", default="34Kf")
+    parser.add_argument("--smp", type=int, default=1)
+    parser.add_argument("--boot-timeout", type=float, default=90)
+    parser.add_argument("--gdb-timeout", type=float, default=45)
+    parser.add_argument("--mcp-timeout", type=float, default=90)
+    parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument(
+        "--mcp-python",
+        help="Python interpreter with the mcp package; enables the MCP regression",
+    )
+    parser.add_argument("--mcp-executable", default="pygdbmi-mcp")
+    parser.add_argument(
+        "--expect-log",
+        action="append",
+        default=[],
+        help="required guest-console substring; may be repeated",
+    )
+    parser.add_argument(
+        "--expect-load-error",
+        help="expect module insertion to fail and require this console substring",
+    )
+    args = parser.parse_args()
+
+    qemu = shutil.which(args.qemu)
+    gdb = shutil.which(args.gdb)
+    if not qemu or not gdb:
+        parser.error("qemu-system-mipsel and gdb-multiarch are required")
+    kernel = args.directory.resolve() / "vmlinux"
+    if not kernel.is_file():
+        parser.error(f"missing emulation kernel: {kernel}")
+    if args.rounds < 1:
+        parser.error("--rounds must be positive")
+    if args.smp < 1:
+        parser.error("--smp must be positive")
+    if args.mcp_python:
+        mcp_python = shutil.which(args.mcp_python)
+        if not mcp_python:
+            parser.error(f"missing MCP Python interpreter: {args.mcp_python}")
+        args.mcp_python = mcp_python
+    if args.expect_load_error and args.mcp_python:
+        parser.error("--expect-load-error cannot be combined with MCP testing")
+
+    for round_number in range(1, args.rounds + 1):
+        run_round(args, qemu, gdb, round_number)
+    print(f"QEMU integration: PASS ({args.rounds} cold boot round(s))")
+
+
+if __name__ == "__main__":
+    main()

@@ -221,21 +221,21 @@ async def exercise(args: argparse.Namespace) -> None:
                 await call(
                     "memory read",
                     "gdb_memory",
-                    {"session_id": session_id, "address": args.watch, "count": 4},
+                    {"session_id": session_id, "address": args.memory, "count": 4},
                 )
                 await call(
                     "memory write",
                     "gdb_memory_write",
                     {
                         "session_id": session_id,
-                        "address": args.watch,
+                        "address": args.memory,
                         "bytes_hex": "efbeadde",
                     },
                 )
                 memory = await call(
                     "memory verify",
                     "gdb_memory",
-                    {"session_id": session_id, "address": args.watch, "count": 4},
+                    {"session_id": session_id, "address": args.memory, "count": 4},
                 )
                 if "efbeadde" not in str(memory["result"]).lower():
                     raise AssertionError(
@@ -258,47 +258,50 @@ async def exercise(args: argparse.Namespace) -> None:
                     },
                 )
 
-                for label, options in (
-                    ("write watchpoint", {}),
-                    ("read watchpoint", {"read": True}),
-                    ("access watchpoint", {"access": True}),
-                ):
-                    watched = await call(
-                        label,
-                        "gdb_watchpoint",
-                        {
-                            "session_id": session_id,
-                            "expression": f"*(unsigned int *){args.watch}",
-                            **options,
-                        },
-                    )
-                    watch_number = int(find_key(watched["result"], "number"))
-                    baseline = watched["session"]["stop_id"]
-                    await call(
-                        f"continue to {label}",
-                        "gdb_continue",
-                        {"session_id": session_id},
-                    )
-                    watch_stop = await wait_after(baseline, f"{label} stop")
-                    if "watch" not in str(watch_stop["result"]).lower():
-                        raise AssertionError(
-                            f"{label} was misreported: {watch_stop['result']}"
+                if not args.skip_watchpoints:
+                    for label, options in (
+                        ("write watchpoint", {}),
+                        ("read watchpoint", {"read": True}),
+                        ("access watchpoint", {"access": True}),
+                    ):
+                        watched = await call(
+                            label,
+                            "gdb_watchpoint",
+                            {
+                                "session_id": session_id,
+                                "expression": f"*(unsigned int *){args.watch}",
+                                **options,
+                            },
                         )
-                    baseline = watch_stop["session"]["stop_id"]
-                    await call(
-                        f"{label} instruction step",
-                        "gdb_step",
-                        {"session_id": session_id, "instruction": True},
-                    )
-                    await wait_after(baseline, f"{label} instruction-step stop")
-                    await call(
-                        f"delete {label}",
-                        "gdb_delete_breakpoint",
-                        {
-                            "session_id": session_id,
-                            "breakpoint_number": watch_number,
-                        },
-                    )
+                        watch_number = int(find_key(watched["result"], "number"))
+                        baseline = watched["session"]["stop_id"]
+                        await call(
+                            f"continue to {label}",
+                            "gdb_continue",
+                            {"session_id": session_id},
+                        )
+                        watch_stop = await wait_after(baseline, f"{label} stop")
+                        if "watch" not in str(watch_stop["result"]).lower():
+                            raise AssertionError(
+                                f"{label} was misreported: {watch_stop['result']}"
+                            )
+                        baseline = watch_stop["session"]["stop_id"]
+                        await call(
+                            f"{label} instruction step",
+                            "gdb_step",
+                            {"session_id": session_id, "instruction": True},
+                        )
+                        await wait_after(
+                            baseline, f"{label} instruction-step stop"
+                        )
+                        await call(
+                            f"delete {label}",
+                            "gdb_delete_breakpoint",
+                            {
+                                "session_id": session_id,
+                                "breakpoint_number": watch_number,
+                            },
+                        )
 
                 await call(
                     "continue before interrupt",
@@ -338,10 +341,16 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=4447)
     parser.add_argument("--point", required=True, help="selftest function address")
     parser.add_argument("--watch", required=True, help="selftest data address")
+    parser.add_argument("--memory", required=True, help="stable writable test address")
     parser.add_argument("--mcp-executable", default="pygdbmi-mcp")
     parser.add_argument("--gdb", default="gdb-multiarch")
     parser.add_argument("--symbols-json", help="normalized kallsyms JSON to import")
     parser.add_argument("--symbols-elf", help="symbol companion ELF used by the importer")
+    parser.add_argument(
+        "--skip-watchpoints",
+        action="store_true",
+        help="skip CP0 watchpoint cases when the emulated CPU has no IRW bits",
+    )
     args = parser.parse_args()
     if bool(args.symbols_json) != bool(args.symbols_elf):
         parser.error("--symbols-json and --symbols-elf must be provided together")

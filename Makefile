@@ -1,18 +1,31 @@
 include .env
 
+TARGET ?= tplink-c20-v6
+TARGET_PROFILE := targets/$(TARGET)/target.mk
+ifeq ($(wildcard $(TARGET_PROFILE)),)
+$(error Unknown TARGET '$(TARGET)'; run 'make list-targets')
+endif
+include $(TARGET_PROFILE)
+
 .DEFAULT_GOAL := all
 
-OUTDIR := output
+OUTDIR ?= $(TARGET_OUTDIR)
 IMAGE_REF := $(IMAGE_NAME):$(IMAGE_TAG)
 PYTHON ?= python3
 KALLSYMS ?= kallsyms
 SYMBOL_OUTPUT ?= $(OUTDIR)/kernel-symbols.elf
+QEMU_OUTDIR ?= output/qemu/$(TARGET)
+MCP_PYTHON ?= python3
+MCP_EXECUTABLE ?= pygdbmi-mcp
 BUILD_ARGS := \
 	--build-arg DEBIAN_IMAGE=$(DEBIAN_IMAGE) \
 	--build-arg DEBIAN_SNAPSHOT=$(DEBIAN_SNAPSHOT) \
 	--build-arg DEBIAN_SECURITY_SNAPSHOT=$(DEBIAN_SECURITY_SNAPSHOT) \
 	--build-arg APT_PACKAGES="$(APT_PACKAGES)" \
 	--build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) \
+	--build-arg TARGET_PROFILE=$(TARGET) \
+	--build-arg TARGET_NAME="$(TARGET_NAME)" \
+	--build-arg TARGET_STATUS=$(TARGET_STATUS) \
 	--build-arg TARGET_TRIPLE=$(TARGET_TRIPLE) \
 	--build-arg TARGET_ARCH=$(TARGET_ARCH) \
 	--build-arg GCC_VER=$(GCC_VER) \
@@ -24,17 +37,39 @@ BUILD_ARGS := \
 	--build-arg LINUX_VER=$(LINUX_VER) \
 	--build-arg LINUX_URL=$(LINUX_URL) \
 	--build-arg LINUX_SHA256=$(LINUX_SHA256) \
+	--build-arg KERNEL_SOURCE_KIND=$(KERNEL_SOURCE_KIND) \
+	--build-arg LINUX_GIT_URL=$(LINUX_GIT_URL) \
+	--build-arg LINUX_GIT_COMMIT=$(LINUX_GIT_COMMIT) \
+	--build-arg LINUX_GIT_SUBDIR=$(LINUX_GIT_SUBDIR) \
+	--build-arg KERNEL_DEFCONFIG=$(KERNEL_DEFCONFIG) \
+	--build-arg KERNEL_OLD_CONFIG=$(KERNEL_OLD_CONFIG) \
+	--build-arg KERNEL_BUILD_NAME=$(KERNEL_BUILD_NAME) \
+	--build-arg KERNEL_SWRT_NAME=$(KERNEL_SWRT_NAME) \
+	--build-arg EXPECTED_VERMAGIC="$(EXPECTED_VERMAGIC)" \
 	--build-arg MODULE_PORT=$(MODULE_PORT)
 
-.PHONY: all build extract verify symbols clean help
+.PHONY: all build extract verify symbols clean help list-targets test qemu-image qemu-test qemu-stress qemu-mcp-test
 
 all: extract
 
 help:
-	@echo "make         — build and verify output/kgdbstub.ko"
-	@echo "make verify  — verify the existing artifact"
+	@echo "make                         — build the proven TP-Link module"
+	@echo "make TARGET=asus-rt-ax53u    — build the offline ASUS candidate"
+	@echo "make list-targets            — show target profiles"
+	@echo "make verify [TARGET=...]     — verify the existing artifact"
+	@echo "make test                    — run host-side unit tests"
+	@echo "make qemu-test [TARGET=...]  — emulated kernel/GDB regression"
+	@echo "make qemu-stress [TARGET=...] — three cold-boot regression rounds"
+	@echo "make qemu-mcp-test MCP_PYTHON=... MCP_EXECUTABLE=... — include real MCP"
 	@echo "make symbols — compile ./kallsyms for GDB (or set KALLSYMS=...)"
-	@echo "make clean   — remove Docker artifacts and output"
+	@echo "make clean [TARGET=...]      — remove that target's artifacts"
+
+list-targets:
+	@for profile in targets/*/target.mk; do \
+		target="$${profile%/target.mk}"; target="$${target#targets/}"; \
+		status="$$(sed -n 's/^TARGET_STATUS := //p' "$$profile")"; \
+		printf '%-20s %s\n' "$$target" "$$status"; \
+	done
 
 build:
 	docker build --pull --target builder $(BUILD_ARGS) -t $(IMAGE_REF) .
@@ -47,11 +82,43 @@ extract: build
 	$(MAKE) verify
 
 verify:
-	cd $(OUTDIR) && sha256sum -c SHA256SUMS
-	@file $(OUTDIR)/kgdbstub.ko | grep -q 'MIPS' || { echo "wrong arch" >&2; exit 1; }
-	@modinfo -F vermagic $(OUTDIR)/kgdbstub.ko | grep -Fx '2.6.36 mod_unload MIPS32_R2 32BIT '
-	@file $(OUTDIR)/kgdbstub.ko
-	@readelf -h $(OUTDIR)/kgdbstub.ko | grep -i 'machine\|class\|data'
+	$(PYTHON) tools/verify_module.py \
+		--directory "$(OUTDIR)" \
+		--target "$(TARGET)" \
+		--expected-vermagic "$(EXPECTED_VERMAGIC)" \
+		--expected-elf-flags "$(EXPECTED_ELF_FLAGS)" \
+		--required-exports "targets/$(TARGET)/required_exports.txt"
+
+test:
+	$(PYTHON) -m unittest discover -v tests
+
+qemu-image:
+	docker build --pull --target qemu $(BUILD_ARGS) -t $(IMAGE_REF)-qemu .
+	mkdir -p $(QEMU_OUTDIR)
+	@container_id="$$(docker create $(IMAGE_REF)-qemu)"; \
+	trap 'docker rm -f "$$container_id" >/dev/null 2>&1 || true' EXIT; \
+	docker cp "$$container_id:/qemu-output/." "$(QEMU_OUTDIR)/"
+
+qemu-test: qemu-image
+	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
+		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
+		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)"
+	@if [ "$(QEMU_SMP)" -gt 1 ]; then \
+		$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
+			--cpu "$(QEMU_CPU)" --smp 1 --expect-load-error \
+			"requires an SMP runtime"; \
+	fi
+
+qemu-stress: qemu-image
+	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
+		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" --rounds 3 \
+		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)"
+
+qemu-mcp-test: qemu-image
+	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
+		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
+		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)" \
+		--mcp-python "$(MCP_PYTHON)" --mcp-executable "$(MCP_EXECUTABLE)"
 
 symbols:
 	@if [ "$(KALLSYMS)" != "-" ] && [ ! -r "$(KALLSYMS)" ]; then \

@@ -1,7 +1,8 @@
 /*
  * kgdbstub.h — shared definitions for the MIPS kernel GDB stub module.
  *
- * Target: TP-Link Archer C20 V6, Linux 2.6.36, MIPS 24Kc (mips32r2 LE).
+ * Target-specific policy lives in target_config.h; protocol and trap code are
+ * shared by all supported MIPS32r2 little-endian profiles.
  *
  * Three source files implement the stub:
  *   gdb_stub.c    — TCP server, GDB RSP packet parser, main command loop
@@ -14,6 +15,8 @@
 #include <linux/types.h>
 #include <linux/spinlock.h>
 #include <linux/completion.h>
+
+#include "target_config.h"
 
 /* MIPS32 register file — 32 GPRs + HI, LO, Status, BadVAddr, Cause, PC. */
 #define NUM_GPR    32
@@ -65,6 +68,9 @@ extern struct kgdb_state kgdb;
 int  trap_hook_init(void);
 void trap_hook_cleanup(void);
 
+/* ---- target.c ---- */
+int target_validate(void);
+
 /* ---- breakpoints.c ---- */
 #define MAX_BREAKPOINTS 64
 #define MIPS_BREAK_INSN 0x0005000d  /* BREAK 5 — distinguishable from BREAK 0 */
@@ -75,6 +81,7 @@ int  bp_set(unsigned long addr);
 int  bp_remove(unsigned long addr);
 void bp_remove_all(void);
 int  bp_is_ours(unsigned long addr);
+int  bp_is_registered(unsigned long addr);
 int  bp_suspend(unsigned long addr);
 void bp_suspend_all(void);
 void bp_resume_all(void);
@@ -95,6 +102,7 @@ void hwwp_clear_all(void);
 
 /* Cache flush after instruction patching */
 void flush_insn(unsigned long addr);
+void flush_deferred_insns(void);
 
 /* ---- step/trap internals ---- */
 unsigned long compute_next_pc(unsigned long addr, unsigned long *regs);

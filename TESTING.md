@@ -1,95 +1,49 @@
-# Live regression tests
+# Testing
 
-Runtime testing is optional and intentionally separate from the build. Build the
-module with `make`, deploy it using your own transport, and load it with
-`selftest=1` as described in [README.md](README.md).
-
-Run the offline symbol-converter regression tests with:
+The reproducible regression path is QEMU-only and does not contact a router.
+It builds a target-specific Malta kernel, embeds the matching module in an
+initramfs, inserts the real `.ko`, and drives the TCP stub as a black box.
 
 ```sh
-python3 -m unittest -v tests.test_kallsyms_to_elf
+make test
+make qemu-test
+make qemu-test TARGET=asus-rt-ax53u
+make qemu-stress
+make qemu-stress TARGET=asus-rt-ax53u
 ```
 
-The newest `dmesg` self-test line provides two relocated addresses:
+Each integration round starts from a cold guest and checks malformed RSP input,
+checksum recovery, packet bounds, attach/detach/reconnect, registers, memory
+read/write, disassembly, software breakpoints, continue, instruction-step, and
+asynchronous Ctrl-C through stock `gdb-multiarch` plus the raw RSP client.
+The ASUS guest runs with two emulated CPUs so the SMP guards and exception-hook
+path are exercised.
+For SMP profiles, `qemu-test` also starts a one-CPU guest and requires the
+runtime target guard to reject module insertion. Successful runs are rejected
+if the console contains a kernel oops, panic, warning trace, stub failure, or
+missing target identity.
 
-```text
-kgdbstub: selftest point=c1xxxxxx watch=c1yyyyyy (test thread active)
-```
-
-Use those values below. Old kernel log lines may survive a module reload, so use
-the most recent pair.
-
-## Raw RSP smoke test
+To include the actual `pygdbmi-mcp` stdio server:
 
 ```sh
-python3 tests/rsp_smoke.py --host ROUTER_IP --port 4447
+make qemu-mcp-test \
+  MCP_PYTHON=/path/to/pygdbmi-mcp/.venv/bin/python \
+  MCP_EXECUTABLE=/path/to/pygdbmi-mcp/.venv/bin/pygdbmi-mcp
 ```
 
-This checks checksum rejection, retransmission, feature negotiation, register
-and memory packet sizes, malformed and out-of-range requests, oversized-packet
-disconnect, reconnect, and detach.
+This additionally validates the live MCP tool catalog, session state,
+registers, disassembly, memory, break/continue/step, interrupt, and target-aware
+detach. The standalone MCP test also accepts generated symbol JSON and ELF
+files and then verifies import, named breakpoints, and symbolized stop context.
 
-## Normal GDB session
+QEMU's `34Kf` model exposes no usable IRW bits in its CP0 Watch registers, so
+the hardware-watchpoint case reports an explicit skip rather than a false pass.
+The TP-Link watchpoint modes were verified on physical hardware. The ASUS
+profile intentionally keeps watchpoints disabled until per-CPU installation is
+tested on the actual MT7621.
 
-```sh
-gdb-multiarch -q --nx
-```
-
-```gdb
-set architecture mips:isa32r2
-set endian little
-set mipsfpu none
-set confirm off
-target remote ROUTER_IP:4447
-info registers
-x/8i $pc
-break *0xc1xxxxxx
-continue
-stepi
-set {unsigned int}0xc1yyyyyy = 0xdeadbeef
-x/wx 0xc1yyyyyy
-delete breakpoints
-watch *(unsigned int *)0xc1yyyyyy
-continue
-stepi
-delete breakpoints
-detach
-```
-
-On the tested MT7628, CP0 watch slots 0 and 1 reject the requested IRW bits.
-Warnings for those slots followed by a working slot 2 are expected.
-
-## pygdbmi-mcp smoke test
-
-Install `pygdbmi-mcp` and its Python MCP dependency in the active environment,
-then run:
-
-```sh
-python3 tests/pygdbmi_mcp_smoke.py \
-  --host ROUTER_IP \
-  --port 4447 \
-  --point 0xc1xxxxxx \
-  --watch 0xc1yyyyyy \
-  --mcp-executable pygdbmi-mcp \
-  --gdb gdb-multiarch \
-  --symbols-json output/kernel-symbols.json \
-  --symbols-elf output/kernel-symbols.elf
-```
-
-The test launches the actual MCP stdio server, validates its live tool catalog,
-requires every JSON symbol to import without rejection, sets a breakpoint by
-its imported name, verifies a symbolized stop context, and exercises register
-reads, disassembly, memory access, watchpoints, stepping, asynchronous
-interrupt, and target-aware detach.
-
-## Repetition and recovery
-
-Useful stress cases include repeated attach/detach, abrupt GDB termination while
-running and stopped, simultaneous clients, breakpoint-capacity exhaustion, all
-three watch modes, fragmented RSP packets, bad checksums, and repeated clean
-module insertion/removal.
-
-Always detach the client before removing the module. Verify that the kernel log
-reports `original exception vectors restored` after removal. The module never
-writes flash; if the kernel wedges, power-cycle the target using your own lab
-setup and deploy it again.
+Before using any new profile on hardware, verify the exact kernel release,
+vermagic, ELF ABI flags, required exported symbols, exception-vector decoder,
+cache coherency, CPU count, and every live debugging operation above. A QEMU
+pass proves the generic kernel/API path; it is not a substitute for that final
+hardware qualification.

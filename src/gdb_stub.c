@@ -10,7 +10,11 @@
 #include <linux/uaccess.h>
 #include <linux/delay.h>
 #include <linux/mutex.h>
+#include <linux/version.h>
 #include <net/sock.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0)
+#include <net/net_namespace.h>
+#endif
 #include <asm/mipsregs.h>
 
 #include "kgdbstub.h"
@@ -687,7 +691,12 @@ static int gdb_server_thread(void *data)
 	struct socket *listener = NULL, *accepted, *dead;
 	int ret, action, reuse = 1, started = 0;
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0)
+	ret = sock_create_kern(&init_net, AF_INET, SOCK_STREAM, IPPROTO_TCP,
+			       &listener);
+#else
 	ret = sock_create_kern(AF_INET, SOCK_STREAM, IPPROTO_TCP, &listener);
+#endif
 	if (ret < 0)
 		goto out;
 	ret = kernel_setsockopt(listener, SOL_SOCKET, SO_REUSEADDR,
@@ -745,6 +754,7 @@ static int gdb_server_thread(void *data)
 
 			if (!wait_for_completion_timeout(&kgdb.stop_event,
 						 HZ / 10 ?: 1)) {
+				flush_deferred_insns();
 				ret = socket_try_recv_byte(&interrupt);
 				if (ret == 1) {
 					if (interrupt != 3 ||
@@ -873,6 +883,9 @@ static int __init kgdbstub_init(void)
 
 	if (port <= 0 || port > 65535)
 		return -EINVAL;
+	ret = target_validate();
+	if (ret)
+		return ret;
 	memset(&kgdb, 0, sizeof(kgdb));
 	init_completion(&kgdb.stop_event);
 	init_completion(&kgdb.resume_event);

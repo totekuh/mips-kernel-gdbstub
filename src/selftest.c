@@ -15,6 +15,7 @@ static struct task_struct *interrupt_thread;
 static DECLARE_COMPLETION(interrupt_request);
 static atomic_t interrupt_pending = ATOMIC_INIT(0);
 volatile unsigned long kgdbstub_selftest_value;
+volatile unsigned long kgdbstub_selftest_memory = 0x12345678UL;
 extern char kgdbstub_interrupt_insn;
 
 /* Leave deterministic, private instructions after the watched store. */
@@ -136,8 +137,10 @@ int selftest_start(void)
 		return ret;
 	}
 	printk(KERN_INFO
-	       "kgdbstub: selftest point=%p watch=%p (test thread active)\n",
-	       kgdbstub_selftest_point, &kgdbstub_selftest_value);
+	       "kgdbstub: selftest point=%p watch=%p memory=%p "
+	       "(test thread active)\n",
+	       kgdbstub_selftest_point, &kgdbstub_selftest_value,
+	       &kgdbstub_selftest_memory);
 	return 0;
 }
 

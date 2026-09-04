@@ -4,10 +4,15 @@
 #include <linux/errno.h>
 #include <linux/uaccess.h>
 #include <linux/spinlock.h>
+#include <linux/irqflags.h>
 #include <asm/mipsregs.h>
 #include <asm/hazards.h>
 
 #include "kgdbstub.h"
+
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+#include <asm/cacheflush.h>
+#endif
 
 struct sw_breakpoint {
 	unsigned long addr;
@@ -23,9 +28,51 @@ struct hw_watchpoint {
 };
 
 static struct sw_breakpoint bp_table[MAX_BREAKPOINTS];
+#if KGDBSTUB_HW_WATCHPOINTS
 static struct hw_watchpoint hwwp_table[4];
+#endif
 static DEFINE_SPINLOCK(bp_lock);
 static int bp_all_suspended;
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+static DEFINE_SPINLOCK(flush_lock);
+static unsigned long deferred_flush_start;
+static unsigned long deferred_flush_end;
+
+static void defer_insn_flush(unsigned long addr)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&flush_lock, flags);
+	if (!deferred_flush_start || addr < deferred_flush_start)
+		deferred_flush_start = addr;
+	if (addr + sizeof(u32) > deferred_flush_end)
+		deferred_flush_end = addr + sizeof(u32);
+	spin_unlock_irqrestore(&flush_lock, flags);
+}
+
+void flush_deferred_insns(void)
+{
+	unsigned long flags, start, end;
+
+	if (irqs_disabled() || in_atomic())
+		return;
+	for (;;) {
+		spin_lock_irqsave(&flush_lock, flags);
+		start = deferred_flush_start;
+		end = deferred_flush_end;
+		deferred_flush_start = 0;
+		deferred_flush_end = 0;
+		spin_unlock_irqrestore(&flush_lock, flags);
+		if (!start)
+			return;
+		flush_icache_range(start, end);
+	}
+}
+#else
+void flush_deferred_insns(void)
+{
+}
+#endif
 
 static int kernel_addr_ok(unsigned long addr, size_t len)
 {
@@ -56,6 +103,15 @@ int insn_write(unsigned long addr, u32 insn)
 /* Hit writeback/invalidate D, then invalidate I, for the containing line. */
 void flush_insn(unsigned long addr)
 {
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	if (irqs_disabled() || in_atomic()) {
+		local_flush_icache_range(addr, addr + sizeof(u32));
+		defer_insn_flush(addr);
+		return;
+	}
+	flush_icache_range(addr, addr + sizeof(u32));
+	flush_deferred_insns();
+#else
 	__asm__ __volatile__(
 		".set push\n"
 		".set mips32\n"
@@ -65,13 +121,20 @@ void flush_insn(unsigned long addr)
 		"sync\n"
 		".set pop\n"
 		: : "r" (addr) : "memory");
+#endif
 }
 
 int bp_init(void)
 {
 	memset(bp_table, 0, sizeof(bp_table));
+#if KGDBSTUB_HW_WATCHPOINTS
 	memset(hwwp_table, 0, sizeof(hwwp_table));
+#endif
 	bp_all_suspended = 0;
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	deferred_flush_start = 0;
+	deferred_flush_end = 0;
+#endif
 	return 0;
 }
 
@@ -85,7 +148,7 @@ int bp_set(unsigned long addr)
 {
 	unsigned long flags;
 	u32 old;
-	int i, free_slot = -1, ret;
+	int i, free_slot = -1, ret, wrote = 0;
 
 	if ((addr & 3) || !kernel_addr_ok(addr, 4))
 		return -EINVAL;
@@ -105,8 +168,10 @@ int bp_set(unsigned long addr)
 	}
 
 	ret = insn_read(addr, &old);
-	if (!ret && !bp_all_suspended)
+	if (!ret && !bp_all_suspended) {
 		ret = insn_write(addr, MIPS_BREAK_INSN);
+		wrote = !ret;
+	}
 	if (!ret) {
 		bp_table[free_slot].addr = addr;
 		bp_table[free_slot].saved_insn = old;
@@ -114,33 +179,65 @@ int bp_set(unsigned long addr)
 		bp_table[free_slot].installed = !bp_all_suspended;
 	}
 	spin_unlock_irqrestore(&bp_lock, flags);
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	/* The first flush ran atomically and may have been local-only. */
+	if (wrote)
+		flush_insn(addr);
+#else
+	(void)wrote;
+#endif
 	return ret;
 }
 
 int bp_remove(unsigned long addr)
 {
 	unsigned long flags;
-	int i, ret = -ENOENT;
+	int i, ret = -ENOENT, wrote = 0, remove_slot = -1;
 
 	spin_lock_irqsave(&bp_lock, flags);
 	for (i = 0; i < MAX_BREAKPOINTS; i++) {
 		if (!bp_table[i].active || bp_table[i].addr != addr)
 			continue;
 		ret = 0;
-		if (bp_table[i].installed)
+		if (bp_table[i].installed) {
 			ret = insn_write(addr, bp_table[i].saved_insn);
-		if (!ret)
+			wrote = !ret;
+		}
+		if (!ret) {
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+			if (wrote)
+				remove_slot = i;
+			else
+				memset(&bp_table[i], 0, sizeof(bp_table[i]));
+#else
 			memset(&bp_table[i], 0, sizeof(bp_table[i]));
+#endif
+		}
 		break;
 	}
 	spin_unlock_irqrestore(&bp_lock, flags);
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	if (wrote) {
+		flush_insn(addr);
+		spin_lock_irqsave(&bp_lock, flags);
+		if (remove_slot >= 0 && bp_table[remove_slot].active &&
+		    bp_table[remove_slot].addr == addr &&
+		    bp_table[remove_slot].installed)
+			memset(&bp_table[remove_slot], 0,
+			       sizeof(bp_table[remove_slot]));
+		spin_unlock_irqrestore(&bp_lock, flags);
+	}
+#else
+	(void)wrote;
+	(void)remove_slot;
+#endif
 	return ret;
 }
 
 int bp_suspend(unsigned long addr)
 {
 	unsigned long flags;
-	int i, ret = -ENOENT;
+	int i, ret = -ENOENT, wrote = 0, suspend_slot = -1;
 
 	spin_lock_irqsave(&bp_lock, flags);
 	for (i = 0; i < MAX_BREAKPOINTS; i++) {
@@ -150,12 +247,31 @@ int bp_suspend(unsigned long addr)
 			ret = 0;
 		else {
 			ret = insn_write(addr, bp_table[i].saved_insn);
-			if (!ret)
+			if (!ret) {
+				wrote = 1;
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+				suspend_slot = i;
+#else
 				bp_table[i].installed = 0;
+#endif
+			}
 		}
 		break;
 	}
 	spin_unlock_irqrestore(&bp_lock, flags);
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	if (wrote) {
+		flush_insn(addr);
+		spin_lock_irqsave(&bp_lock, flags);
+		if (suspend_slot >= 0 && bp_table[suspend_slot].active &&
+		    bp_table[suspend_slot].addr == addr)
+			bp_table[suspend_slot].installed = 0;
+		spin_unlock_irqrestore(&bp_lock, flags);
+	}
+#else
+	(void)wrote;
+	(void)suspend_slot;
+#endif
 	return ret;
 }
 
@@ -163,17 +279,48 @@ void bp_remove_all(void)
 {
 	unsigned long flags;
 	int i;
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	unsigned long changed[MAX_BREAKPOINTS];
+	int changed_slot[MAX_BREAKPOINTS];
+	int changed_count = 0;
+#endif
 
 	spin_lock_irqsave(&bp_lock, flags);
 	for (i = 0; i < MAX_BREAKPOINTS; i++) {
 		if (!bp_table[i].active)
 			continue;
-		if (bp_table[i].installed)
-			insn_write(bp_table[i].addr, bp_table[i].saved_insn);
+		if (bp_table[i].installed) {
+			if (insn_write(bp_table[i].addr,
+				       bp_table[i].saved_insn)) {
+				printk(KERN_ERR
+				       "kgdbstub: failed to remove BP at %08lx\n",
+				       bp_table[i].addr);
+				/* Keep ownership of a BREAK still present in memory. */
+				continue;
+			}
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+			changed[changed_count] = bp_table[i].addr;
+			changed_slot[changed_count++] = i;
+			continue;
+#endif
+		}
 		memset(&bp_table[i], 0, sizeof(bp_table[i]));
 	}
 	bp_all_suspended = 0;
 	spin_unlock_irqrestore(&bp_lock, flags);
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	for (i = 0; i < changed_count; i++)
+		flush_insn(changed[i]);
+	spin_lock_irqsave(&bp_lock, flags);
+	for (i = 0; i < changed_count; i++) {
+		int slot = changed_slot[i];
+
+		if (bp_table[slot].active && bp_table[slot].installed &&
+		    bp_table[slot].addr == changed[i])
+			memset(&bp_table[slot], 0, sizeof(bp_table[slot]));
+	}
+	spin_unlock_irqrestore(&bp_lock, flags);
+#endif
 }
 
 /*
@@ -186,6 +333,11 @@ void bp_suspend_all(void)
 {
 	unsigned long flags;
 	int i;
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	unsigned long changed[MAX_BREAKPOINTS];
+	int changed_slot[MAX_BREAKPOINTS];
+	int changed_count = 0;
+#endif
 
 	spin_lock_irqsave(&bp_lock, flags);
 	if (!bp_all_suspended) {
@@ -199,17 +351,44 @@ void bp_suspend_all(void)
 				       bp_table[i].addr);
 				continue;
 			}
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+			changed[changed_count] = bp_table[i].addr;
+			changed_slot[changed_count++] = i;
+#else
 			bp_table[i].installed = 0;
+#endif
 		}
+#if !KGDBSTUB_GLOBAL_ICACHE_FLUSH
 		bp_all_suspended = 1;
+#endif
 	}
 	spin_unlock_irqrestore(&bp_lock, flags);
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	for (i = 0; i < changed_count; i++)
+		flush_insn(changed[i]);
+	spin_lock_irqsave(&bp_lock, flags);
+	for (i = 0; i < changed_count; i++) {
+		int slot = changed_slot[i];
+
+		if (bp_table[slot].active && bp_table[slot].installed &&
+		    bp_table[slot].addr == changed[i])
+			bp_table[slot].installed = 0;
+	}
+	bp_all_suspended = 1;
+	spin_unlock_irqrestore(&bp_lock, flags);
+#endif
 }
 
 void bp_resume_all(void)
 {
 	unsigned long flags;
 	int i;
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	unsigned long changed[MAX_BREAKPOINTS];
+	int changed_slot[MAX_BREAKPOINTS];
+	int changed_count = 0;
+#endif
+	int failed = 0;
 
 	spin_lock_irqsave(&bp_lock, flags);
 	if (bp_all_suspended) {
@@ -220,13 +399,35 @@ void bp_resume_all(void)
 				printk(KERN_ERR
 				       "kgdbstub: failed to resume BP at %08lx\n",
 				       bp_table[i].addr);
+				failed = 1;
 				continue;
 			}
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+			changed[changed_count] = bp_table[i].addr;
+			changed_slot[changed_count++] = i;
+#else
 			bp_table[i].installed = 1;
+#endif
 		}
-		bp_all_suspended = 0;
+#if !KGDBSTUB_GLOBAL_ICACHE_FLUSH
+		bp_all_suspended = failed;
+#endif
 	}
 	spin_unlock_irqrestore(&bp_lock, flags);
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	for (i = 0; i < changed_count; i++)
+		flush_insn(changed[i]);
+	spin_lock_irqsave(&bp_lock, flags);
+	for (i = 0; i < changed_count; i++) {
+		int slot = changed_slot[i];
+
+		if (bp_table[slot].active && !bp_table[slot].installed &&
+		    bp_table[slot].addr == changed[i])
+			bp_table[slot].installed = 1;
+	}
+	bp_all_suspended = failed;
+	spin_unlock_irqrestore(&bp_lock, flags);
+#endif
 }
 
 int bp_is_ours(unsigned long addr)
@@ -245,6 +446,24 @@ int bp_is_ours(unsigned long addr)
 	spin_unlock_irqrestore(&bp_lock, flags);
 	return found;
 }
+
+int bp_is_registered(unsigned long addr)
+{
+	unsigned long flags;
+	int i, found = 0;
+
+	spin_lock_irqsave(&bp_lock, flags);
+	for (i = 0; i < MAX_BREAKPOINTS; i++) {
+		if (bp_table[i].active && bp_table[i].addr == addr) {
+			found = 1;
+			break;
+		}
+	}
+	spin_unlock_irqrestore(&bp_lock, flags);
+	return found;
+}
+
+#if KGDBSTUB_HW_WATCHPOINTS
 
 static void write_watchlo(int slot, unsigned long val)
 {
@@ -478,3 +697,58 @@ void hwwp_clear_all(void)
 	memset(hwwp_table, 0, sizeof(hwwp_table));
 	spin_unlock_irqrestore(&bp_lock, flags);
 }
+#else
+int hwwp_set(int slot, unsigned long addr, int type)
+{
+	(void)slot;
+	(void)addr;
+	(void)type;
+	return -EOPNOTSUPP;
+}
+
+void hwwp_clear(int slot)
+{
+	(void)slot;
+}
+
+int hwwp_add(unsigned long addr, int type)
+{
+	(void)addr;
+	(void)type;
+	return -EOPNOTSUPP;
+}
+
+int hwwp_remove(unsigned long addr, int type)
+{
+	(void)addr;
+	(void)type;
+	return -ENOENT;
+}
+
+int hwwp_any_active(void)
+{
+	return 0;
+}
+
+unsigned long hwwp_hit_addr(void)
+{
+	return 0;
+}
+
+int hwwp_hit_type(void)
+{
+	return 0;
+}
+
+void hwwp_disable_all(void)
+{
+}
+
+void hwwp_rearm_all(void)
+{
+}
+
+void hwwp_clear_all(void)
+{
+}
+#endif

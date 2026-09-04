@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+
+make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" mt7621_defconfig
+scripts/config --set-str LOCALVERSION ""
+scripts/config --disable LOCALVERSION_AUTO
+scripts/config --enable MODULES
+scripts/config --enable MODULE_UNLOAD
+scripts/config --disable MODULE_FORCE_UNLOAD
+scripts/config --disable MODVERSIONS
+scripts/config --disable SGI_IP22
+scripts/config --enable RALINK
+scripts/config --enable SOC_MT7621
+scripts/config --disable SOC_RT305X
+scripts/config --disable CPU_R4X00
+scripts/config --enable CPU_MIPS32_R2
+scripts/config --enable MIPS_MT_SMP
+scripts/config --disable MIPS_MT_SMTC
+scripts/config --enable SCHED_SMT
+scripts/config --enable MIPS_MT_FPAFF
+scripts/config --set-val NR_CPUS 4
+scripts/config --disable PREEMPT
+scripts/config --disable 64BIT
+scripts/config --enable 32BIT
+scripts/config --enable CPU_LITTLE_ENDIAN
+scripts/config --disable CPU_BIG_ENDIAN
+make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
+make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" modules_prepare

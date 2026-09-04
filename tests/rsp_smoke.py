@@ -89,6 +89,9 @@ def main() -> None:
         registers = rsp.send("g")
         if len(registers) != 72 * 8:
             raise AssertionError(f"register packet has {len(registers)} hex chars")
+        expect(rsp.send(f"G{registers}"), "OK", "full register round-trip")
+        expect(rsp.send("P0=01000000"), "OK", "zero-register write")
+        expect(rsp.send("p0"), "00000000", "zero register remains immutable")
         if len(rsp.send("p25")) != 8:
             raise AssertionError("PC register is not 32 bits")
         if len(rsp.send(f"m{args.read_address},4")) != 8:
@@ -98,6 +101,7 @@ def main() -> None:
             "m0,4",
             "mfffffffc,10",
             "m80000000,1000",
+            "Gdeadbeef",
             "P25=xyz",
             "M80000000,4:zzzzzzzz",
             "Z0,80000001,4",

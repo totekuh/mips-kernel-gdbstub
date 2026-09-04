@@ -1,0 +1,11 @@
+#ifndef KGDBSTUB_TARGET_CONFIG_H
+#define KGDBSTUB_TARGET_CONFIG_H
+
+#define KGDBSTUB_TARGET_NAME "ASUS RT-AX53U"
+#define KGDBSTUB_EXPECTED_RELEASE "4.4.198"
+#define KGDBSTUB_TARGET_SMP 1
+#define KGDBSTUB_GLOBAL_ICACHE_FLUSH 1
+/* CP0 Watch registers are per-CPU. Enable after the live SMP fan-out test. */
+#define KGDBSTUB_HW_WATCHPOINTS 0
+
+#endif

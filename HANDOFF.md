@@ -1,121 +1,80 @@
-# MIPS kernel GDB stub: engineering handoff
+# Engineering handoff
 
-This tree builds a standalone GDB Remote Serial Protocol stub for the TP-Link
-Archer C20 V6 EU, firmware 251031. It is a loadable module; the vendor kernel
-does not provide KGDB, kprobes, ftrace, debugfs, or a usable UART.
+This tree builds one MIPS kernel GDB stub from target profiles kept under
+`targets/`. The default `tplink-c20-v6` profile preserves the established
+Linux 2.6.36 behavior. `asus-rt-ax53u` adds the Linux 4.4.198 SMP compatibility
+path but remains an offline candidate until the physical router is available.
 
-The tested target is:
+## Implemented debugger surface
 
-- MediaTek MT7628 / MIPS 24Kc, MIPS32r2, 32-bit little-endian, soft-float
-- Linux 2.6.36, single CPU, non-preemptible
-- exact vermagic: `2.6.36 mod_unload MIPS32_R2 32BIT `
-- vendor kernel compiler GCC 4.6.3; module compiler GCC 4.6.4
-- stub TCP port 4447 by default (configurable with the `port` parameter)
-
-## What is implemented
-
-- Normal GDB remote attach with a real initial SIGINT stop and valid registers
-- 72-register MIPS target description accepted by current `gdb-multiarch`
-- Register read/write and kernel memory read/write
-- Up to 64 software breakpoints with D/I-cache maintenance
-- MIPS software single-step, including branches and jump/call trampolining
-- CP0 write/read/access watchpoints with runtime slot-capability fallback
-- Continue, instruction-step, detach, reconnect, and asynchronous Ctrl-C
-- Optional on-device self-test thread (`selftest=1`)
-- Integration coverage through `pygdbmi-mcp`
+- Initial SIGINT stop and 72-register MIPS target description
+- Register and kernel-memory read/write
+- Up to 64 persistent software breakpoints
+- Branch-aware MIPS software instruction-step
+- Continue, asynchronous Ctrl-C, detach, and reconnect
+- CP0 write/read/access watchpoints where enabled by the profile and CPU
+- Optional self-test breakpoint and data addresses (`selftest=1`)
+- Runtime-symbol ELF/JSON generation from a captured `/proc/kallsyms`
 
 The RSP surface includes `g`, `G`, `p`, `P`, `m`, `M`, `c`, `s`, `vCont`,
 `Z0`/`z0`, `Z2`-`Z4`/`z2`-`z4`, target XML transfer, thread queries, detach,
-checksums, ACK/retransmit, and bounded packet parsing.
+checksums, retransmission, and bounded packet parsing.
 
-## Architecture
+## Target differences
 
-`trap_entry.S` installs proper low-level Break and Watch exception entries and
-builds/restores `pt_regs`. It enables interrupts while a non-atomic trapped task
-waits, allowing the GDB TCP kthread to run on this single-core kernel. An
-unclaimed exception is chained to the original handler with interrupts disabled.
+| Profile | Kernel | CPU model | Topology | Cache maintenance | Watchpoints | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tplink-c20-v6` | 2.6.36 | MT7628 / 24Kc | UP | local MIPS cache ops | enabled | live verified |
+| `asus-rt-ax53u` | 4.4.198 | MT7621 / 1004Kc | SMP | exported global `flush_icache_range` | disabled pending live SMP fan-out | offline candidate |
 
-`trap_hook.c` derives the live `exception_handlers[]` address by decoding the
-EBase+0x180 dispatcher. It patches entries 9 (Break) and 23 (Watch), then restores
-both on unload. `set_except_vector()` is `__init` storage and cannot safely be
-called by a late-loaded module despite appearing in the vendor symbol map.
+Every profile pins its toolchain, kernel source, configuration scripts,
+vermagic, ELF flags, expected undefined kernel exports, output path, and QEMU
+topology. `src/target.c` refuses a mismatched kernel release or SMP shape before
+any exception vector is modified. `tools/verify_module.py` independently checks
+the built artifact and rejects dependency drift.
 
-`breakpoints.c` patches instructions with `BREAK 5` (`0x0005000d`). A hit restores
-the original instruction, steps it, and reinstalls the persistent breakpoint.
-All user breakpoints are suspended while one task is parked: stopping one kernel
-task does not stop the rest of the kernel, and leaving global BREAK instructions
-armed would allow a second task to corrupt the single debugger frame.
+The ASUS profile uses a pinned public SWRT Linux 4.4.198 scaffold because an
+exact vendor build tree is unavailable. Its module ABI, release, SMP config,
+MIPS flags, and unresolved exports match the locally extracted firmware
+evidence, but none of that is represented as a live-hardware pass.
 
-Software breakpoints, temporary step breakpoints, and CP0 watch registers are
-activated only by the stopped task on its exception-exit path, with interrupts
-masked. The TCP kthread records the requested resume operation but never exposes
-global debug state while the previous stop owner is still parked. Disconnect
-waits for that owner to leave, and attach interrupts are coalesced and matched to
-a fresh stop notification. These details are load-bearing; moving activation
-back into the server thread recreates stale-frame and nested-trap races.
+## Exception and breakpoint design
 
-WatchLo/WatchHi capabilities are checked by write/readback. On the tested CPU,
-slots 0 and 1 ignore the requested IRW bits; slot 2 works and slot 3 is available
-for another request. The code falls through unusable slots instead of claiming a
-watchpoint that can never fire.
+`trap_entry.S` provides low-level Break and Watch entries and builds/restores
+`pt_regs`. `trap_hook.c` derives `exception_handlers[]` by decoding the live
+EBase+0x180 dispatcher, supporting the instruction patterns used by both kernel
+families. It saves and restores every vector it owns. The exported
+`set_except_vector()` is not used because it may live in discarded `__init`
+storage on these vendor kernels.
 
-`gdb_stub.c` owns the listener and accepted socket under a mutex, coordinates
-startup before `insmod` succeeds, uses `SO_REUSEADDR` for immediate reloads, and
-joins its kthread before freeing module state. Detach synchronizes with the
-resumed exception owner before another client is accepted. The target-side
-interrupt kthread implements both initial attach-stop and ordinary GDB/MI
-interrupt without accumulating duplicate requests.
+Software breakpoints patch `BREAK 5` (`0x0005000d`) and maintain the appropriate
+instruction cache. On SMP the ASUS path uses the kernel's global cache helper.
+Breakpoint bookkeeping is retained when restoration fails, preventing an
+untracked BREAK instruction from being abandoned in kernel text.
 
-`selftest.c` provides these runtime symbols when `selftest=1`:
+Only one synthetic GDB thread is exposed. On SMP, one CPU owns the debugger
+frame; colliding traps are contained rather than allowed to overwrite it. Other
+CPUs are not globally stopped, and all user software breakpoints are suspended
+while the owner is parked. This makes ordinary debugging usable but is not a
+full `stop_machine` debugger. Atomic/interrupt-context traps cannot sleep and
+are automatically stepped onward with a rate-limited warning.
 
-- `kgdbstub_selftest_point`: deterministic instruction-step target
-- `kgdbstub_selftest_value`: repeatedly written data-watch target
+## Build and verification
 
-Their relocated addresses are printed to `dmesg` on every load.
+`make` selects TP-Link; pass `TARGET=asus-rt-ax53u` for ASUS. Artifacts contain
+the module plus build, package, and SHA-256 manifests. `make verify` checks an
+existing selected artifact. `make symbols` is independent of the module build
+and creates a minimal ELF32 little-endian MIPS symbol companion plus normalized
+JSON. Those companions contain names and runtime addresses, not DWARF types,
+locals, source lines, or stable module relocation addresses.
 
-## Deliberate limits
+The automated contract is documented in [TESTING.md](TESTING.md). Both profiles
+must pass host unit tests, repeated cold QEMU boots, stock GDB operations, and
+the real `pygdbmi-mcp` stdio client before release. TP-Link additionally has
+physical-router coverage from the original implementation. ASUS still requires
+the same live qualification, especially global cache visibility, vector restore,
+SMP trap collisions, and per-CPU hardware watches, before its status is changed.
 
-- This is for the exact single-core kernel above, not a generic upstream module.
-- Only kernel addresses at or above `0x80000000` are accepted.
-- RSP exposes one synthetic thread ID. It does not enumerate all Linux tasks.
-- A trap in atomic/interrupt context cannot sleep; it is stepped and continued
-  automatically, with a rate-limited kernel log message.
-- GDB implements MIPS instruction-step with temporary software breakpoints.
-  The stub suspends other user breakpoints while stopped to contain cross-task
-  collisions, but a breakpoint in a very hot/atomic kernel path may auto-continue.
-- There is no authentication or transport encryption. Bind it only on the lab LAN.
-
-## Build and artifacts
-
-The Docker build pins the Debian image, snapshot repositories, binutils/GCC/Linux
-source hashes, package versions, architecture, and vermagic-relevant config.
-
-```bash
-make extract
-make verify
-```
-
-Artifacts are in `output/`: the module, build manifest, package manifest, and
-SHA-256 manifest. Device procedure and recovery are in `TESTING.md`.
-
-## Runtime symbols
-
-`tools/kallsyms_to_elf.py` converts a captured `/proc/kallsyms` table into a
-minimal ELF32 little-endian MIPS executable containing only runtime sections and
-symbols. Core and module symbols remain separate sections inside the companion,
-so address lookup works without pretending that every module shares one load
-slide. It also writes normalized JSON for `pygdbmi-mcp` and a deterministic
-manifest. The converter never contacts or modifies the target.
-
-The companion provides minimal function/object symbols, not DWARF types, source
-lines, or locals. It must be regenerated after target modules relocate.
-
-## Known firmware addresses
-
-- live exception table: `0x8034ab2c`
-- entry 9: `0x8034ab50`; original `handle_bp`: `0x80008fc0`
-- entry 23: `0x8034ab88`; original `handle_watch`: `0x800096e0`
-- `set_except_vector`: `0x80324914` (do not call after boot)
-
-Addresses inside loadable modules, including `mt_wifi` and `kgdbstub`, must be
-rediscovered after every reboot/load.
+The listener has no authentication or encryption. It is suitable only for an
+isolated lab network, and a debugger must detach before the module is managed or
+removed through the user's own deployment system.

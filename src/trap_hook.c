@@ -4,6 +4,8 @@
 #include <linux/errno.h>
 #include <linux/hardirq.h>
 #include <linux/uaccess.h>
+#include <linux/smp.h>
+#include <linux/version.h>
 #include <asm/ptrace.h>
 #include <asm/mipsregs.h>
 
@@ -26,6 +28,48 @@ static unsigned long vector_table;
 module_param(vector_table, ulong, 0400);
 MODULE_PARM_DESC(vector_table,
 	"exception_handlers[] address (zero: derive from EBase vector code)");
+
+#if KGDBSTUB_TARGET_SMP
+static atomic_t trap_owner = ATOMIC_INIT(-1);
+
+static int trap_try_claim(void)
+{
+	return atomic_cmpxchg(&trap_owner, -1, smp_processor_id()) == -1;
+}
+
+static void trap_release(void)
+{
+	smp_wmb();
+	atomic_set(&trap_owner, -1);
+}
+
+static int wait_for_suspended_breakpoint(unsigned long addr)
+{
+	while (bp_is_ours(addr) && atomic_read(&trap_owner) != -1)
+		cpu_relax();
+	return !bp_is_ours(addr);
+}
+
+static int wait_for_finished_step(unsigned long addr)
+{
+	while (READ_ONCE(kgdb.step_active) &&
+	       READ_ONCE(kgdb.step_addr) == addr &&
+	       atomic_read(&trap_owner) != -1)
+		cpu_relax();
+	smp_rmb();
+	return !READ_ONCE(kgdb.step_active) ||
+	       READ_ONCE(kgdb.step_addr) != addr;
+}
+#else
+static int trap_try_claim(void)
+{
+	return 1;
+}
+
+static void trap_release(void)
+{
+}
+#endif
 
 static void save_regs(struct pt_regs *regs)
 {
@@ -275,6 +319,25 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 
 	if (exception_code == 9) {
 		addr = break_address(regs);
+#if KGDBSTUB_TARGET_SMP
+		if (!trap_try_claim()) {
+			if (kgdb.step_active && addr == kgdb.step_addr &&
+			    wait_for_finished_step(addr))
+				return 1;
+			if (bp_is_registered(addr) &&
+			    wait_for_suspended_breakpoint(addr))
+				return 1;
+			/* A raced attach interrupt is redundant once another CPU owns GDB. */
+			if (kgdbstub_claim_interrupt(addr)) {
+				regs->cp0_epc = addr + 4;
+				regs->cp0_cause &= ~CAUSEF_BD;
+				return 1;
+			}
+			return 0;
+		}
+#else
+		trap_try_claim();
+#endif
 		if (kgdb.step_emulated &&
 		    addr == (unsigned long)kgdbstub_step_trampoline) {
 			printk(KERN_DEBUG
@@ -295,15 +358,22 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 		} else if (kgdb.step_active && addr == kgdb.step_addr)
 			report = finish_temp_break(addr);
 		else if (bp_is_ours(addr)) {
-			if (bp_suspend(addr))
+			if (bp_suspend(addr)) {
+				trap_release();
 				return 0;
+			}
 			kgdb.stop_kind = KGDB_STOP_SWBP;
 			kgdb.stop_addr = addr;
+		} else if (bp_is_registered(addr)) {
+			/* Another CPU has restored this instruction; retry it. */
+			trap_release();
+			return 1;
 		} else {
+			trap_release();
 			return 0;
 		}
 	} else if (exception_code == 23) {
-		if (!hwwp_any_active())
+		if (!hwwp_any_active() || !trap_try_claim())
 			return 0;
 		addr = hwwp_hit_addr();
 		kgdb.watch_type = hwwp_hit_type();
@@ -316,8 +386,10 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 		return 0;
 	}
 
-	if (!report)
+	if (!report) {
+		trap_release();
 		return 1;
+	}
 
 	/* Keep all other tasks away from debugger-owned BREAK instructions. */
 	bp_suspend_all();
@@ -340,6 +412,7 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 			hwwp_rearm_all();
 		if (!kgdb.step_active)
 			bp_resume_all();
+		trap_release();
 		return 1;
 	}
 
@@ -347,7 +420,11 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 	hwwp_disable_all();
 	save_regs(regs);
 	kgdb.signal = signal;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 13, 0)
+	reinit_completion(&kgdb.resume_event);
+#else
 	INIT_COMPLETION(kgdb.resume_event);
+#endif
 	kgdb.stopped = 1;
 	complete(&kgdb.stop_event);
 	for (;;) {
@@ -386,6 +463,8 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 	}
 	kgdb.stopped = 0;
 	local_irq_restore(flags);
+	trap_release();
+	flush_deferred_insns();
 	return 1;
 }
 
@@ -395,10 +474,28 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
  * LW k0,lo(k0). This avoids calling set_except_vector(), which is __init in
  * stock 2.6.36 and normally dead by the time a module loads.
  */
+static int plausible_exception_table(unsigned long candidate)
+{
+	unsigned long entries[32];
+
+	if (candidate < 0x80000000UL || (candidate & 3))
+		return 0;
+	if (probe_kernel_read(entries, (void *)candidate, sizeof(entries)))
+		return 0;
+	if (entries[9] < 0x80000000UL || (entries[9] & 3))
+		return 0;
+#if KGDBSTUB_HW_WATCHPOINTS
+	if (entries[23] < 0x80000000UL || (entries[23] & 3))
+		return 0;
+#endif
+	return 1;
+}
+
 static unsigned long *find_exception_table(void)
 {
 	u32 code[64];
-	unsigned long ebase, candidate;
+	unsigned long ebase, candidate, base;
+	u32 insn, op, rs, rt, base_reg;
 	int i, j;
 
 	if (vector_table)
@@ -409,14 +506,30 @@ static unsigned long *find_exception_table(void)
 		return NULL;
 
 	for (i = 0; i < 60; i++) {
-		if ((code[i] & 0xffff0000U) != 0x3c1a0000U) /* lui k0,imm */
+		insn = code[i];
+		if ((insn >> 26) != 0x0f) /* LUI base,imm */
 			continue;
-		for (j = i + 1; j <= i + 4; j++) {
-			if ((code[j] & 0xffff0000U) != 0x8f5a0000U) /* lw k0,imm(k0) */
+		base_reg = (insn >> 16) & 0x1f;
+		base = (insn & 0xffff) << 16;
+		for (j = i + 1; j <= i + 6 && j < 64; j++) {
+			insn = code[j];
+			op = insn >> 26;
+			rs = (insn >> 21) & 0x1f;
+			rt = (insn >> 16) & 0x1f;
+			if ((op == 0x09 || op == 0x08) && rs == base_reg &&
+			    rt == base_reg) {
+				base += signext16(insn);
 				continue;
-			candidate = ((code[i] & 0xffff) << 16) +
-				    signext16(code[j]);
-			if (candidate >= 0x80000000UL && !(candidate & 3))
+			}
+			if (op == 0x0d && rs == base_reg && rt == base_reg) {
+				base |= insn & 0xffff;
+				continue;
+			}
+			/* LW k0,lo(base); an intervening ADDU supplies Cause index. */
+			if (op != 0x23 || rt != 26 || rs != base_reg)
+				continue;
+			candidate = base + signext16(insn);
+			if (plausible_exception_table(candidate))
 				return (unsigned long *)candidate;
 		}
 	}
@@ -445,7 +558,7 @@ int trap_hook_init(void)
 		return -ENOENT;
 	if (probe_kernel_read(entries, exception_table, sizeof(entries)))
 		return -EFAULT;
-	if (entries[9] < 0x80000000UL || entries[23] < 0x80000000UL)
+	if (!plausible_exception_table((unsigned long)exception_table))
 		return -EINVAL;
 
 	kgdbstub_orig_bp_vector = entries[9];
@@ -453,16 +566,24 @@ int trap_hook_init(void)
 	ret = vector_write(9, (unsigned long)kgdbstub_bp_entry);
 	if (ret)
 		return ret;
+#if KGDBSTUB_HW_WATCHPOINTS
 	ret = vector_write(23, (unsigned long)kgdbstub_watch_entry);
 	if (ret) {
 		vector_write(9, kgdbstub_orig_bp_vector);
 		return ret;
 	}
+#endif
 
+#if KGDBSTUB_HW_WATCHPOINTS
 	printk(KERN_INFO
 	       "kgdbstub: vectors hooked table=%p bp=%08lx watch=%08lx\n",
 	       exception_table, kgdbstub_orig_bp_vector,
 	       kgdbstub_orig_watch_vector);
+#else
+	printk(KERN_INFO
+	       "kgdbstub: break vector hooked table=%p bp=%08lx; watchpoints disabled\n",
+	       exception_table, kgdbstub_orig_bp_vector);
+#endif
 	return 0;
 }
 
@@ -475,9 +596,11 @@ void trap_hook_cleanup(void)
 	if (!probe_kernel_read(&handler, &exception_table[9], sizeof(handler)) &&
 	    handler == (unsigned long)kgdbstub_bp_entry)
 		vector_write(9, kgdbstub_orig_bp_vector);
+#if KGDBSTUB_HW_WATCHPOINTS
 	if (!probe_kernel_read(&handler, &exception_table[23], sizeof(handler)) &&
 	    handler == (unsigned long)kgdbstub_watch_entry)
 		vector_write(23, kgdbstub_orig_watch_vector);
+#endif
 	exception_table = NULL;
 	printk(KERN_INFO "kgdbstub: original exception vectors restored\n");
 }

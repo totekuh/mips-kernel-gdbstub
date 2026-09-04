@@ -3,4 +3,5 @@ __pycache__/
 *.log
 *.tmp
 /output/kernel-symbols.*
+/output/qemu/
 /kallsyms
