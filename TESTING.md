@@ -4,6 +4,12 @@ Runtime testing is optional and intentionally separate from the build. Build the
 module with `make`, deploy it using your own transport, and load it with
 `selftest=1` as described in [README.md](README.md).
 
+Run the offline symbol-converter regression tests with:
+
+```sh
+python3 -m unittest -v tests.test_kallsyms_to_elf
+```
+
 The newest `dmesg` self-test line provides two relocated addresses:
 
 ```text
@@ -65,7 +71,9 @@ python3 tests/pygdbmi_mcp_smoke.py \
   --point 0xc1xxxxxx \
   --watch 0xc1yyyyyy \
   --mcp-executable pygdbmi-mcp \
-  --gdb gdb-multiarch
+  --gdb gdb-multiarch \
+  --symbols-json output/kernel-symbols.json \
+  --symbols-elf output/kernel-symbols.elf
 ```
 
 The test launches the actual MCP stdio server, validates its live tool catalog,

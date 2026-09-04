@@ -1,62 +1,42 @@
-# MIPS kernel GDB stub for the TP-Link Archer C20 V6
+# mips-kernel-gdbstub
 
-A loadable GDB Remote Serial Protocol stub for the Archer C20 V6 EU running
-firmware `251031`. It provides register and kernel-memory access, software
-breakpoints, instruction stepping, CP0 hardware watchpoints, asynchronous
-interrupt, detach, and reconnect support over TCP.
+A standalone GDB Remote Serial Protocol stub for the TP-Link Archer C20 V6 EU.
+It provides kernel register/memory access, software breakpoints, single-step,
+CP0 hardware watchpoints, Ctrl-C, detach, and reconnect over TCP.
 
-This module targets exactly:
+Tested target:
 
+- firmware `251031`
 - MediaTek MT7628 / MIPS 24Kc
 - little-endian MIPS32r2, soft-float
-- Linux 2.6.36, single CPU, non-preemptible
+- Linux 2.6.36, single-core and non-preemptible
 - vermagic `2.6.36 mod_unload MIPS32_R2 32BIT `
 
-Do not force-load it on another kernel build. Vendor kernels are brittle enough
-without executing an ABI-mismatched exception handler in ring zero.
+This is tied to that vendor kernel. Do not force-load it elsewhere unless kernel
+panic is the benchmark.
 
 ## Build
 
-The build needs GNU Make and Docker; verification also uses `sha256sum`, `file`,
-`modinfo`, and `readelf` on the host. The image builds the pinned GCC 4.6.4
-cross-toolchain, binutils 2.22, Linux 2.6.36 module tree, and the stub:
+Requires Docker, GNU Make, `file`, `modinfo`, `readelf`, and `sha256sum`.
 
 ```sh
-git clone <repository-url>
-cd mips-kernel-gdbstub
 make
 ```
 
-The finished module is:
+The verified module is written to `output/kgdbstub.ko`. The first build creates
+the pinned GCC 4.6.4/MIPS toolchain; later builds use Docker's cache.
 
-```text
-output/kgdbstub.ko
-```
+## Use
 
-`make verify` checks its SHA-256 manifest, architecture, ELF class, and exact
-vermagic. The first build is slow; Docker caches the toolchain afterward.
-
-## Load on the router
-
-This project deliberately does not deploy to the router. Copy
-`output/kgdbstub.ko` to a writable target path using whatever root-shell and
-transport you already have, then run this on the router:
+Deployment is intentionally left to the user. Copy `output/kgdbstub.ko` to any
+writable path on a rooted router, then load it there:
 
 ```sh
 insmod /path/to/kgdbstub.ko port=4447 selftest=0
 dmesg | grep kgdbstub
 ```
 
-A successful load reports that the Break/Watch vectors were hooked and that the
-stub is listening. The module parameters are:
-
-- `port`: TCP RSP port; default `4447`
-- `selftest`: set to `1` to create breakpoint and watchpoint test targets
-- `vector_table`: normally leave at `0` so the live vector table is derived
-
-The module is volatile and does not modify flash.
-
-## Connect GDB
+Connect from the host:
 
 ```sh
 gdb-multiarch -q --nx
@@ -68,33 +48,53 @@ set endian little
 set mipsfpu none
 set confirm off
 target remote ROUTER_IP:4447
-info registers
-x/8i $pc
 ```
 
-Load symbols from the exact running kernel or module build, then use ordinary
-GDB commands such as `break`, `continue`, `stepi`, `watch`, `x`, and `set`.
-Addresses inside loadable modules must be resolved again after each reload.
+Normal GDB commands work: `break`, `continue`, `stepi`, `watch`, register and
+memory reads/writes, Ctrl-C, and `detach`. Use symbols from the exact running
+kernel/module build; loadable-module addresses can change after every reload.
 
-Detach GDB before removing the module:
+## Import live kernel symbols
+
+Capture `/proc/kallsyms` using your own target transport, then compile it into a
+symbol-only ELF:
+
+```sh
+make symbols KALLSYMS=/path/to/kallsyms
+```
+
+This produces `output/kernel-symbols.elf`, `output/kernel-symbols.json`, and a
+manifest. Load the ELF in an attached, stopped GDB session:
+
+```gdb
+add-symbol-file output/kernel-symbols.elf
+info address kmem_cache_alloc
+```
+
+The ELF works with ordinary GDB. For `pygdbmi-mcp`, call
+`gdb_load_symbols_json` with `format="exports"`, the generated JSON as `file`,
+and the generated ELF as `binary_path`. Its managed import index also repairs
+function names in MI frames that GDB occasionally leaves as `??`.
+
+The dump supplies names and runtime addresses, not C types or source-level
+DWARF. Regenerate it after reloading target modules because their addresses move.
+
+Detach before removing the module:
 
 ```gdb
 delete breakpoints
 detach
 ```
 
-Then, on the router:
-
 ```sh
 rmmod kgdbstub
 ```
 
-Do not remove the module while a task is stopped in the debugger. If an
-exception-path failure wedges the router, power-cycle it instead of forcing an
-unload.
+Set `selftest=1` to expose test breakpoint/watchpoint addresses in `dmesg`.
+Leave `vector_table=0` unless you know the live exception-table address.
 
 The listener has no authentication or encryption. Keep it on an isolated lab
-network.
+network, and never force-unload it while a task is stopped.
 
-See [HANDOFF.md](HANDOFF.md) for implementation details and [TESTING.md](TESTING.md)
-for the optional live regression tests.
+Implementation notes: [HANDOFF.md](HANDOFF.md). Live regression tests:
+[TESTING.md](TESTING.md).

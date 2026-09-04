@@ -98,6 +98,18 @@ make verify
 Artifacts are in `output/`: the module, build manifest, package manifest, and
 SHA-256 manifest. Device procedure and recovery are in `TESTING.md`.
 
+## Runtime symbols
+
+`tools/kallsyms_to_elf.py` converts a captured `/proc/kallsyms` table into a
+minimal ELF32 little-endian MIPS executable containing only runtime sections and
+symbols. Core and module symbols remain separate sections inside the companion,
+so address lookup works without pretending that every module shares one load
+slide. It also writes normalized JSON for `pygdbmi-mcp` and a deterministic
+manifest. The converter never contacts or modifies the target.
+
+The companion provides minimal function/object symbols, not DWARF types, source
+lines, or locals. It must be regenerated after target modules relocate.
+
 ## Known firmware addresses
 
 - live exception table: `0x8034ab2c`

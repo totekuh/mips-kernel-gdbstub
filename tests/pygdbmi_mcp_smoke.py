@@ -68,6 +68,8 @@ async def exercise(args: argparse.Namespace) -> None:
                 "gdb_interrupt",
                 "gdb_stop",
             }
+            if args.symbols_json:
+                required.update({"gdb_command", "gdb_load_symbols_json"})
             if missing := required - tool_names:
                 raise AssertionError(f"MCP tool catalog is missing {sorted(missing)}")
 
@@ -122,6 +124,32 @@ async def exercise(args: argparse.Namespace) -> None:
                 )
                 if connected["session"]["run_state"] != "stopped":
                     raise AssertionError("connect profile did not produce a real stop")
+
+                if args.symbols_json:
+                    imported = await call(
+                        "kernel symbol import",
+                        "gdb_load_symbols_json",
+                        {
+                            "session_id": session_id,
+                            "file": args.symbols_json,
+                            "format": "exports",
+                            "binary_path": args.symbols_elf,
+                        },
+                    )
+                    if int(imported["result"].get("accepted", 0)) < 1000:
+                        raise AssertionError(
+                            f"kernel symbol import was suspiciously small: {imported}"
+                        )
+                    lookup = await call(
+                        "kernel symbol lookup",
+                        "gdb_command",
+                        {
+                            "session_id": session_id,
+                            "command": "info address kmem_cache_alloc",
+                        },
+                    )
+                    if "kmem_cache_alloc" not in str(lookup["result"]):
+                        raise AssertionError(f"imported symbol was not visible: {lookup}")
 
                 registers = (
                     await call(
@@ -278,7 +306,12 @@ def main() -> None:
     parser.add_argument("--watch", required=True, help="selftest data address")
     parser.add_argument("--mcp-executable", default="pygdbmi-mcp")
     parser.add_argument("--gdb", default="gdb-multiarch")
-    anyio.run(exercise, parser.parse_args())
+    parser.add_argument("--symbols-json", help="normalized kallsyms JSON to import")
+    parser.add_argument("--symbols-elf", help="symbol companion ELF used by the importer")
+    args = parser.parse_args()
+    if bool(args.symbols_json) != bool(args.symbols_elf):
+        parser.error("--symbols-json and --symbols-elf must be provided together")
+    anyio.run(exercise, args)
 
 
 if __name__ == "__main__":

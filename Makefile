@@ -4,6 +4,9 @@ include .env
 
 OUTDIR := output
 IMAGE_REF := $(IMAGE_NAME):$(IMAGE_TAG)
+PYTHON ?= python3
+KALLSYMS ?=
+SYMBOL_OUTPUT ?= $(OUTDIR)/kernel-symbols.elf
 BUILD_ARGS := \
 	--build-arg DEBIAN_IMAGE=$(DEBIAN_IMAGE) \
 	--build-arg DEBIAN_SNAPSHOT=$(DEBIAN_SNAPSHOT) \
@@ -23,13 +26,14 @@ BUILD_ARGS := \
 	--build-arg LINUX_SHA256=$(LINUX_SHA256) \
 	--build-arg MODULE_PORT=$(MODULE_PORT)
 
-.PHONY: all build extract verify clean help
+.PHONY: all build extract verify symbols clean help
 
 all: extract
 
 help:
 	@echo "make         — build and verify output/kgdbstub.ko"
 	@echo "make verify  — verify the existing artifact"
+	@echo "make symbols KALLSYMS=... — compile a kallsyms dump for GDB"
 	@echo "make clean   — remove Docker artifacts and output"
 
 build:
@@ -48,6 +52,10 @@ verify:
 	@modinfo -F vermagic $(OUTDIR)/kgdbstub.ko | grep -Fx '2.6.36 mod_unload MIPS32_R2 32BIT '
 	@file $(OUTDIR)/kgdbstub.ko
 	@readelf -h $(OUTDIR)/kgdbstub.ko | grep -i 'machine\|class\|data'
+
+symbols:
+	@test -n "$(KALLSYMS)" || { echo "KALLSYMS=/path/to/kallsyms is required" >&2; exit 2; }
+	$(PYTHON) tools/kallsyms_to_elf.py "$(KALLSYMS)" --output "$(SYMBOL_OUTPUT)"
 
 clean:
 	rm -rf $(OUTDIR)
