@@ -58,7 +58,7 @@ def expect(actual: str, wanted: str, label: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--host", default="192.168.1.1")
+    parser.add_argument("--host", required=True)
     parser.add_argument("--port", type=int, default=4447)
     parser.add_argument("--read-address", default="80000180")
     parser.add_argument(

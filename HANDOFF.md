@@ -10,8 +10,7 @@ The tested target is:
 - Linux 2.6.36, single CPU, non-preemptible
 - exact vermagic: `2.6.36 mod_unload MIPS32_R2 32BIT `
 - vendor kernel compiler GCC 4.6.3; module compiler GCC 4.6.4
-- router `192.168.1.1`; root shell TCP/4445; stub TCP/4447
-- writable upload path `/var/tmp` (`/tmp` does not exist on this firmware)
+- stub TCP port 4447 by default (configurable with the `port` parameter)
 
 ## What is implemented
 
@@ -23,7 +22,7 @@ The tested target is:
 - CP0 write/read/access watchpoints with runtime slot-capability fallback
 - Continue, instruction-step, detach, reconnect, and asynchronous Ctrl-C
 - Optional on-device self-test thread (`selftest=1`)
-- Exact integration coverage through `/home/witchtape/tools/pygdbmi-mcp`
+- Integration coverage through `pygdbmi-mcp`
 
 The RSP surface includes `g`, `G`, `p`, `P`, `m`, `M`, `c`, `s`, `vCont`,
 `Z0`/`z0`, `Z2`-`Z4`/`z2`-`z4`, target XML transfer, thread queries, detach,

@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
-from pathlib import Path
 from typing import Any
 
 import anyio
@@ -31,9 +31,11 @@ def find_key(value: Any, key: str) -> Any:
 
 
 async def exercise(args: argparse.Namespace) -> None:
-    executable = Path(args.mcp_root) / ".venv" / "bin" / "pygdbmi-mcp"
-    if not executable.is_file():
-        raise FileNotFoundError(f"MCP executable not found: {executable}")
+    executable = shutil.which(args.mcp_executable)
+    if executable is None:
+        raise FileNotFoundError(
+            f"MCP executable not found: {args.mcp_executable}"
+        )
     parameters = StdioServerParameters(
         command=str(executable),
         env={**os.environ, "PYTHONUNBUFFERED": "1"},
@@ -270,11 +272,11 @@ async def exercise(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--host", default="192.168.1.1")
+    parser.add_argument("--host", required=True)
     parser.add_argument("--port", type=int, default=4447)
     parser.add_argument("--point", required=True, help="selftest function address")
     parser.add_argument("--watch", required=True, help="selftest data address")
-    parser.add_argument("--mcp-root", default="/home/witchtape/tools/pygdbmi-mcp")
+    parser.add_argument("--mcp-executable", default="pygdbmi-mcp")
     parser.add_argument("--gdb", default="gdb-multiarch")
     anyio.run(exercise, parser.parse_args())
 
