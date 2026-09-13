@@ -474,38 +474,52 @@ static void handle_write_mem(const char *args)
 	rsp_reply("OK");
 }
 
-static int set_resume_address(const char *args)
+static int parse_resume_address(const char *args, unsigned long *addr,
+				int *present)
 {
 	const char *p = args;
-	unsigned long addr;
 
+	*present = 0;
 	if (!*p)
 		return 0;
-	if (parse_hex(&p, &addr) || *p || (addr & 3) || addr < 0x80000000UL)
+	if (parse_hex(&p, addr) || *p || (*addr & 3) ||
+	    *addr < 0x80000000UL)
 		return -EINVAL;
-	kgdb.regs[REG_EPC] = addr;
-	kgdb.regs[REG_CAUSE] &= ~CAUSEF_BD;
+	*present = 1;
 	return 0;
 }
 
 static int handle_resume(const char *args, int step)
 {
-	int ret, defer_watch, sync_watch;
+	unsigned long resume_addr = 0;
+	int address_present, ret, defer_watch, sync_watch;
 
-	if (!kgdb.stopped) {
+	if (!READ_ONCE(kgdb.stopped) ||
+	    atomic_read(&kgdb.resume_owner) != KGDB_RESUME_WAITING) {
 		if (step) {
 			rsp_reply("E01");
 			return CMD_KEEP_GOING;
 		}
 		/* Test rendezvous can be prepared while the target is running. */
 		selftest_release_break_workers();
+		selftest_release_trace_workers();
 		selftest_release_watch_workers();
 		return CMD_WAIT_STOP;
 	}
-	ret = set_resume_address(args);
+	ret = parse_resume_address(args, &resume_addr, &address_present);
 	if (ret) {
 		rsp_reply("E01");
 		return CMD_KEEP_GOING;
+	}
+	if (atomic_cmpxchg(&kgdb.resume_owner, KGDB_RESUME_WAITING,
+			   KGDB_RESUME_GDB) != KGDB_RESUME_WAITING) {
+		if (step)
+			rsp_reply("E01");
+		return step ? CMD_KEEP_GOING : CMD_WAIT_STOP;
+	}
+	if (address_present) {
+		kgdb.regs[REG_EPC] = resume_addr;
+		kgdb.regs[REG_CAUSE] &= ~CAUSEF_BD;
 	}
 	defer_watch = step && kgdb.stop_kind == KGDB_STOP_WATCH;
 	kgdb.resume_step = 0;
@@ -543,6 +557,7 @@ static int handle_resume(const char *args, int step)
 	 * plant a breakpoint in unrelated hot kernel code.
 	 */
 	try_wait_for_completion(&kgdb.stop_event);
+	smp_wmb();
 	complete(&kgdb.resume_event);
 	if (sync_watch) {
 		if (!wait_for_completion_timeout(&kgdb.resumed_event, 2 * HZ)) {
@@ -592,10 +607,36 @@ static void handle_breakpoint(const char *pkt)
 	rsp_reply(ret ? "E01" : "OK");
 }
 
+static void claim_cleanup_resume(void)
+{
+	if (!READ_ONCE(kgdb.stopped))
+		return;
+	if (atomic_cmpxchg(&kgdb.resume_owner, KGDB_RESUME_WAITING,
+			   KGDB_RESUME_GDB) != KGDB_RESUME_WAITING)
+		return;
+	kgdb.resume_step = 0;
+	kgdb.resume_step_report = 0;
+	kgdb.resume_step_rearm_watch = 0;
+	kgdb.resume_rearm_bp = 0;
+	kgdb.resume_rearm_watch = 0;
+	smp_wmb();
+	complete(&kgdb.resume_event);
+}
+
 static void detach_target(void)
 {
 	unsigned long deadline;
 
+	if (READ_ONCE(kgdb.stopped)) {
+		claim_cleanup_resume();
+		/* Do not let the next client inherit the previous client's frame. */
+		deadline = jiffies + 2 * HZ;
+		while (READ_ONCE(kgdb.stopped) && time_before(jiffies, deadline))
+			msleep(1);
+		if (READ_ONCE(kgdb.stopped))
+			printk(KERN_ERR
+			       "kgdbstub: target did not resume during detach\n");
+	}
 	cancel_step();
 	kgdb.resume_step = 0;
 	kgdb.resume_step_report = 0;
@@ -604,16 +645,6 @@ static void detach_target(void)
 	kgdb.resume_rearm_watch = 0;
 	bp_remove_all();
 	hwwp_clear_all();
-	if (kgdb.stopped) {
-		complete(&kgdb.resume_event);
-		/* Do not let the next client inherit the previous client's frame. */
-		deadline = jiffies + 2 * HZ;
-		while (kgdb.stopped && time_before(jiffies, deadline))
-			msleep(1);
-		if (kgdb.stopped)
-			printk(KERN_ERR
-			       "kgdbstub: target did not resume during detach\n");
-	}
 	while (try_wait_for_completion(&kgdb.stop_event))
 		;
 }
@@ -888,6 +919,16 @@ void gdb_server_stop(void)
 	if (client_sock)
 		kernel_sock_shutdown(client_sock, SHUT_RDWR);
 	mutex_unlock(&socket_lock);
+	claim_cleanup_resume();
+	complete(&kgdb.stop_event);
+	if (server_thread) {
+		kthread_stop(server_thread);
+		server_thread = NULL;
+	}
+	while (READ_ONCE(kgdb.stopped))
+		msleep(1);
+	while (kgdb.step_emulated)
+		msleep(1);
 	cancel_step();
 	kgdb.resume_step = 0;
 	kgdb.resume_step_report = 0;
@@ -896,16 +937,6 @@ void gdb_server_stop(void)
 	kgdb.resume_rearm_watch = 0;
 	bp_remove_all();
 	hwwp_clear_all();
-	complete(&kgdb.stop_event);
-	complete(&kgdb.resume_event);
-	if (server_thread) {
-		kthread_stop(server_thread);
-		server_thread = NULL;
-	}
-	while (kgdb.stopped)
-		msleep(1);
-	while (kgdb.step_emulated)
-		msleep(1);
 	kfree(rxbuf);
 	kfree(txbuf);
 	rxbuf = txbuf = NULL;
@@ -924,16 +955,23 @@ static int __init kgdbstub_init(void)
 	init_completion(&kgdb.stop_event);
 	init_completion(&kgdb.resume_event);
 	init_completion(&kgdb.resumed_event);
+	atomic_set(&kgdb.resume_owner, KGDB_RESUME_IDLE);
 	kgdb.signal = 5;
-	ret = bp_init();
+	ret = stop_timeout_init();
 	if (ret)
 		return ret;
+	ret = bp_init();
+	if (ret)
+		goto out_timeout;
 	ret = trap_hook_init();
 	if (ret)
 		goto out_bp;
-	ret = selftest_start();
+	ret = trace_init();
 	if (ret)
 		goto out_hook;
+	ret = selftest_start();
+	if (ret)
+		goto out_trace;
 	ret = gdb_server_start(port);
 	if (ret)
 		goto out_selftest;
@@ -942,21 +980,28 @@ static int __init kgdbstub_init(void)
 
 out_selftest:
 	selftest_stop();
+out_trace:
+	trace_cleanup();
 out_hook:
 	trap_hook_cleanup();
 out_bp:
 	bp_cleanup();
+out_timeout:
+	stop_timeout_cleanup();
 	return ret;
 }
 
 static void __exit kgdbstub_exit(void)
 {
+	/* Restore the private trace BREAK while its vector is still live. */
+	trace_cleanup();
 	gdb_server_stop();
 	selftest_stop();
 	synchronize_sched();
 	trap_hook_cleanup();
 	synchronize_sched();
 	bp_cleanup();
+	stop_timeout_cleanup();
 	printk(KERN_INFO "kgdbstub: unloaded\n");
 }
 

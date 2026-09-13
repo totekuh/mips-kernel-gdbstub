@@ -45,8 +45,7 @@
 	LONG_S k0, PT_EPC(sp)
 	MFC0 k0, CP0_BADVADDR
 	LONG_S k0, PT_BVADDR(sp)
-	ori $28, sp, _THREAD_MASK
-	xori $28, _THREAD_MASK
+	/* Kernel-only vector: preserve the interrupted thread_info in $28. */
 	.set pop
 	.endm
 
@@ -77,14 +76,21 @@
 	NESTED(\name, PT_SIZE, sp)
 	.set noat
 	KGDB_SAVE_ALL
-	STI
 	.set at
+	STI
+	move a0, sp
+	li a1, \exception_code
+	jal kgdbstub_trace_exception
+	 nop
+	bnez v0, 2f
+	 nop
 	move a0, sp
 	li a1, \exception_code
 	jal kgdbstub_exception
 	 nop
 	beqz v0, 1f
 	 nop
+2:
 	.set noat
 	RESTORE_ALL_AND_RET
 1:
@@ -103,3 +109,40 @@
 	LEAF(kgdbstub_step_trampoline)
 	.word 0x0005000d
 	END(kgdbstub_step_trampoline)
+
+	/* Fixed instruction shapes for one-shot trace regression coverage. */
+	.align 2
+	LEAF(kgdbstub_trace_test_ordinary)
+	.set push
+	.set noreorder
+	addiu v0, a0, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_trace_test_ordinary)
+
+	.align 2
+	LEAF(kgdbstub_trace_test_branch)
+	.set push
+	.set noreorder
+	beqz a0, 1f
+	 nop
+	addiu v0, a0, 2
+	jr ra
+	 nop
+1:
+	addiu v0, zero, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_trace_test_branch)
+
+	/* Patched at module load: load return PC, execute displaced word, jump. */
+	.align 2
+	LEAF(kgdbstub_trace_resume)
+	lui k0, 0
+	ori k0, k0, 0
+	.word 0
+	jr k0
+	 nop
+	END(kgdbstub_trace_resume)

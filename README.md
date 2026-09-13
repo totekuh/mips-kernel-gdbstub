@@ -20,7 +20,44 @@ The modules are written to `output/kgdbstub.ko` and
 `output/asus-rt-ax53u/kgdbstub.ko`. Use only the profile matching the exact
 router kernel. After arranging deployment yourself, load the module through
 your normal privileged module-management mechanism; its parameters are
-`port=4447`, `selftest=0`, and optional `vector_table=0`.
+`port=4447`, `selftest=0`, optional `vector_table=0`, and optional
+`stop_timeout_ms=0`.
+
+For a hot path which cannot safely park in GDB, arm a one-shot tracepoint at
+module load instead:
+
+```sh
+insmod kgdbstub.ko trace_addr=0x813d34b8 trace_once=1
+cat /proc/kgdbstub_trace
+```
+
+The first matching BREAK captures CPU, EPC, Cause, Status, `a0`-`a3`, `sp`,
+and `ra`, restores the displaced instruction, and returns without waiting for
+the TCP debugger. The record remains readable until module unload. Tracepoint
+ownership is separate from GDB `Z0` breakpoints; GDB cannot claim the same
+address while the trace record owns it. The address must be aligned. Ordinary
+non-control instructions and conditional BEQ/BNE/BLEZ/BGTZ branches with a NOP
+delay slot are supported; unsupported control transfers are rejected at load.
+Restoration is deferred for 100 ms by default so the interrupted hot path can
+leave its driver lock domain; `trace_restore_delay_ms` can tune that interval up
+to 60000 ms.
+
+For ordinary debugger stops, an optional trap-local dead-client belt prevents a
+lost TCP peer from parking a kernel task forever:
+
+```sh
+insmod kgdbstub.ko stop_timeout_ms=5000
+cat /proc/kgdbstub_timeout
+```
+
+Zero preserves the unlimited-wait default. A nonzero value, up to 600000 ms,
+applies to software-breakpoint, instruction-step, and asynchronous-interrupt
+stops. At expiry the trap owner wins a single-owner race against GDB, removes a
+triggering software breakpoint, resumes execution, and publishes the stop frame
+and cleanup result through `/proc/kgdbstub_timeout`. Hardware-watchpoint stops
+retain their existing unlimited policy because their per-CPU fan-out requires
+server-side cleanup. The timeout is a recovery mechanism; use trace mode for RX
+and other paths which must never park.
 
 Connect with ordinary GDB:
 

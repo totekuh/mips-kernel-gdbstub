@@ -4,11 +4,22 @@ typedef unsigned long size_t;
 #define SYS_READ 4003
 #define SYS_WRITE 4004
 #define SYS_OPEN 4005
+#define SYS_CLOSE 4006
+#define SYS_MOUNT 4021
 #define SYS_PAUSE 4029
 #define SYS_INIT_MODULE 4128
+#define SYS_DELETE_MODULE 4129
+#define SYS_NANOSLEEP 4166
 #define O_RDONLY 0
 
 static unsigned char module_image[512 * 1024];
+static char command_line[512];
+static char status_report[2048];
+
+struct timespec {
+	long seconds;
+	long nanoseconds;
+};
 
 static long syscall3(long number, long arg0, long arg1, long arg2)
 {
@@ -36,16 +47,125 @@ static size_t text_length(const char *text)
 	return length;
 }
 
+static int text_contains(const char *text, const char *needle)
+{
+	size_t i, j;
+
+	for (i = 0; text[i]; i++) {
+		for (j = 0; needle[j] && text[i + j] == needle[j]; j++)
+			;
+		if (!needle[j])
+			return 1;
+	}
+	return 0;
+}
+
 static void say(const char *text)
 {
 	syscall3(SYS_WRITE, 1, (long)text, text_length(text));
 }
 
+static void delay(long seconds, long nanoseconds)
+{
+	struct timespec duration;
+
+	duration.seconds = seconds;
+	duration.nanoseconds = nanoseconds;
+	syscall3(SYS_NANOSLEEP, (long)&duration, 0, 0);
+}
+
+static long mount_proc(void)
+{
+	register long v0 __asm__("$2") = SYS_MOUNT;
+	register long a0 __asm__("$4") = (long)"proc";
+	register long a1 __asm__("$5") = (long)"/proc";
+	register long a2 __asm__("$6") = (long)"proc";
+	register long a3 __asm__("$7") = 0;
+
+	/* O32 passes mount's fifth argument in the caller argument area. */
+	__asm__ __volatile__(
+		"sw $0, 16($sp)\n"
+		"syscall"
+		: "+r" (v0), "+r" (a3)
+		: "r" (a0), "r" (a1), "r" (a2)
+		: "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15",
+		  "$24", "$25", "memory");
+	return a3 ? -v0 : v0;
+}
+
+static void read_command_line(void)
+{
+	long descriptor, count;
+
+	command_line[0] = 0;
+	descriptor = syscall3(SYS_OPEN, (long)"/proc/cmdline", O_RDONLY, 0);
+	if (descriptor < 0)
+		return;
+	count = syscall3(SYS_READ, descriptor, (long)command_line,
+			 sizeof(command_line) - 1);
+	if (count > 0)
+		command_line[count] = 0;
+	syscall3(SYS_CLOSE, descriptor, 0, 0);
+}
+
+static int read_status_report(const char *path)
+{
+	long descriptor, count;
+
+	descriptor = syscall3(SYS_OPEN, (long)path, O_RDONLY, 0);
+	if (descriptor < 0)
+		return 0;
+	count = syscall3(SYS_READ, descriptor, (long)status_report,
+			 sizeof(status_report) - 1);
+	syscall3(SYS_CLOSE, descriptor, 0, 0);
+	if (count <= 0)
+		return 0;
+	status_report[count] = 0;
+	return 1;
+}
+
+static void unload_module(const char *marker)
+{
+	long ret = syscall3(SYS_DELETE_MODULE, (long)"kgdbstub", 0, 0);
+
+	if (ret < 0)
+		say("QEMU_KGDBSTUB_UNLOAD_FAILED\n");
+	else
+		say(marker);
+}
+
 void _start(void)
 {
-	static const char parameters[] = "port=4447 selftest=1";
+	static const char normal_parameters[] = "port=4447 selftest=1";
+	static const char ordinary_parameters[] =
+		"port=4447 selftest=1 trace_once=1 trace_selftest=1";
+	static const char branch_parameters[] =
+		"port=4447 selftest=1 trace_once=1 trace_selftest=2";
+	static const char timeout_parameters[] =
+		"port=4447 selftest=1 stop_timeout_ms=300";
+	const char *parameters = normal_parameters;
 	long descriptor, count;
 	size_t used = 0;
+	int trace_mode = 0;
+
+	if (mount_proc() < 0) {
+		say("QEMU_KGDBSTUB_PROC_MOUNT_FAILED\n");
+		goto idle;
+	}
+	read_command_line();
+	if (text_contains(command_line, "kgdbstub.trace_test=ordinary")) {
+		trace_mode = 1;
+		parameters = ordinary_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=branch")) {
+		trace_mode = 2;
+		parameters = branch_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=nohit")) {
+		trace_mode = 3;
+		parameters = ordinary_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=timeout")) {
+		trace_mode = 4;
+		parameters = timeout_parameters;
+	}
 
 	descriptor = syscall3(SYS_OPEN, (long)"/kgdbstub.ko", O_RDONLY, 0);
 	if (descriptor < 0) {
@@ -69,6 +189,44 @@ void _start(void)
 		goto idle;
 	}
 	say("QEMU_KGDBSTUB_READY\n");
+	if (trace_mode == 3) {
+		delay(2, 0);
+		if (read_status_report("/proc/kgdbstub_trace")) {
+			say("QEMU_KGDBSTUB_TRACE_BEGIN\n");
+			say(status_report);
+			say("QEMU_KGDBSTUB_TRACE_END\n");
+		}
+		unload_module("QEMU_KGDBSTUB_TRACE_UNLOAD_BEFORE_HIT\n");
+		goto idle;
+	}
+	while (trace_mode == 4) {
+		if (read_status_report("/proc/kgdbstub_timeout") &&
+		    text_contains(status_report, "record_valid: 1")) {
+			say("QEMU_KGDBSTUB_TIMEOUT_BEGIN\n");
+			say(status_report);
+			say("QEMU_KGDBSTUB_TIMEOUT_END\n");
+			/* Let the host exercise late-resume and reconnect cleanup. */
+			delay(3, 0);
+			unload_module("QEMU_KGDBSTUB_TIMEOUT_UNLOAD\n");
+			goto idle;
+		}
+		delay(0, 100000000);
+	}
+	while (trace_mode == 1 || trace_mode == 2) {
+		if (read_status_report("/proc/kgdbstub_trace") &&
+		    text_contains(status_report, "state: complete")) {
+			/* Let the RSP server publish its disconnect printk first. */
+			delay(1, 0);
+			read_status_report("/proc/kgdbstub_trace");
+			say("QEMU_KGDBSTUB_TRACE_BEGIN\n");
+			say(status_report);
+			say("QEMU_KGDBSTUB_TRACE_END\n");
+			delay(2, 0);
+			unload_module("QEMU_KGDBSTUB_TRACE_UNLOAD_AFTER_HIT\n");
+			goto idle;
+		}
+		delay(0, 100000000);
+	}
 
 idle:
 	for (;;)

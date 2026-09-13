@@ -1,0 +1,1802 @@
+[
+  {
+    "address": "0x81001400",
+    "name": "__kernel_entry",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 16
+  },
+  {
+    "address": "0x81001400",
+    "name": "_stext",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 16
+  },
+  {
+    "address": "0x81001410",
+    "name": "__image_dtb",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 16400
+  },
+  {
+    "address": "0x81005420",
+    "name": "ret_from_exception",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 16
+  },
+  {
+    "address": "0x81005430",
+    "name": "ret_from_irq",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81005434",
+    "name": "__ret_from_irq",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 16
+  },
+  {
+    "address": "0x81005434",
+    "name": "resume_userspace_check",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 16
+  },
+  {
+    "address": "0x81005444",
+    "name": "resume_userspace",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 32
+  },
+  {
+    "address": "0x81005464",
+    "name": "ret_from_kernel_thread",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 28
+  },
+  {
+    "address": "0x81005480",
+    "name": "ret_from_fork",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x81005488",
+    "name": "syscall_exit",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 32
+  },
+  {
+    "address": "0x810054a8",
+    "name": "restore_all",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 92
+  },
+  {
+    "address": "0x81005504",
+    "name": "restore_partial",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 96
+  },
+  {
+    "address": "0x81005564",
+    "name": "work_pending",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 12
+  },
+  {
+    "address": "0x81005570",
+    "name": "work_resched",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 44
+  },
+  {
+    "address": "0x8100559c",
+    "name": "work_notifysig",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 24
+  },
+  {
+    "address": "0x810055b4",
+    "name": "syscall_exit_partial",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 68
+  },
+  {
+    "address": "0x810055f8",
+    "name": "syscall_exit_work",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 64
+  },
+  {
+    "address": "0x81005638",
+    "name": "mips_ihb",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 40
+  },
+  {
+    "address": "0x81005660",
+    "name": "__r4k_wait",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 64
+  },
+  {
+    "address": "0x810056a0",
+    "name": "rollback_handle_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 32
+  },
+  {
+    "address": "0x810056c0",
+    "name": "handle_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 336
+  },
+  {
+    "address": "0x81005810",
+    "name": "rollback_except_vec_vi",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 32
+  },
+  {
+    "address": "0x81005830",
+    "name": "except_vec_vi",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 148
+  },
+  {
+    "address": "0x810058c4",
+    "name": "except_vec_vi_lui",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x810058cc",
+    "name": "except_vec_vi_ori",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810058d0",
+    "name": "except_vec_vi_end",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 196
+  },
+  {
+    "address": "0x810058d0",
+    "name": "except_vec_vi_handler",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 196
+  },
+  {
+    "address": "0x81005994",
+    "name": "ejtag_debug_handler",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 468
+  },
+  {
+    "address": "0x81005b68",
+    "name": "ejtag_return",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x81005b70",
+    "name": "nmi_handler",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 272
+  },
+  {
+    "address": "0x81005c80",
+    "name": "handle_adel",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81005d64",
+    "name": "handle_adel_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81005da0",
+    "name": "handle_ades",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81005e84",
+    "name": "handle_ades_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81005ec0",
+    "name": "handle_ibe",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81005fa4",
+    "name": "handle_ibe_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81005fe0",
+    "name": "handle_dbe",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x810060c4",
+    "name": "handle_dbe_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006100",
+    "name": "handle_bp",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x810061e4",
+    "name": "handle_bp_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006220",
+    "name": "handle_ri",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006304",
+    "name": "handle_ri_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006340",
+    "name": "handle_cpu",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006424",
+    "name": "handle_cpu_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006460",
+    "name": "handle_ov",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006544",
+    "name": "handle_ov_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006580",
+    "name": "handle_tr",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006664",
+    "name": "handle_tr_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x810066a0",
+    "name": "handle_msa_fpe",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006784",
+    "name": "handle_msa_fpe_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x810067c0",
+    "name": "handle_fpe",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x810068a4",
+    "name": "handle_fpe_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x810068e0",
+    "name": "handle_ftlb",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x810069c4",
+    "name": "handle_ftlb_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 28
+  },
+  {
+    "address": "0x810069e0",
+    "name": "handle_msa",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006ac4",
+    "name": "handle_msa_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006b00",
+    "name": "handle_mdmx",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006be4",
+    "name": "handle_mdmx_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006c20",
+    "name": "handle_watch",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006d04",
+    "name": "handle_watch_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006d40",
+    "name": "handle_mcheck",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006e24",
+    "name": "handle_mcheck_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 92
+  },
+  {
+    "address": "0x81006e80",
+    "name": "handle_mt",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81006f64",
+    "name": "handle_mt_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x81006fa0",
+    "name": "handle_dsp",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x81007084",
+    "name": "handle_dsp_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 60
+  },
+  {
+    "address": "0x810070c0",
+    "name": "handle_reserved",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 228
+  },
+  {
+    "address": "0x810071a4",
+    "name": "handle_reserved_int",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 92
+  },
+  {
+    "address": "0x81007200",
+    "name": "handle_ri_rdhwr_vivt",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 52
+  },
+  {
+    "address": "0x81007234",
+    "name": "handle_ri_rdhwr",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 52
+  },
+  {
+    "address": "0x81007268",
+    "name": "docheck",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x81007270",
+    "name": "isrdhwr",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 48
+  },
+  {
+    "address": "0x810072a0",
+    "name": "__sys_fork",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 40
+  },
+  {
+    "address": "0x810072c8",
+    "name": "__sys_clone",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 40
+  },
+  {
+    "address": "0x810072f0",
+    "name": "__sys_sysmips",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 48
+  },
+  {
+    "address": "0x81007320",
+    "name": "_save_fp_context",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 20
+  },
+  {
+    "address": "0x81007334",
+    "name": ".ex0",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007338",
+    "name": ".ex1",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100733c",
+    "name": ".ex2",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007340",
+    "name": ".ex3",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007344",
+    "name": ".ex4",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007348",
+    "name": ".ex5",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100734c",
+    "name": ".ex6",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007350",
+    "name": ".ex7",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007354",
+    "name": ".ex8",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007358",
+    "name": ".ex9",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100735c",
+    "name": ".ex10",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007360",
+    "name": ".ex11",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007364",
+    "name": ".ex12",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007368",
+    "name": ".ex13",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100736c",
+    "name": ".ex14",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007370",
+    "name": ".ex15",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007374",
+    "name": ".ex16",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007378",
+    "name": ".ex17",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100737c",
+    "name": ".ex18",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007380",
+    "name": ".ex19",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007384",
+    "name": ".ex20",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007388",
+    "name": ".ex21",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100738c",
+    "name": ".ex22",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007390",
+    "name": ".ex23",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007394",
+    "name": ".ex24",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007398",
+    "name": ".ex25",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100739c",
+    "name": ".ex26",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073a0",
+    "name": ".ex27",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073a4",
+    "name": ".ex28",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073a8",
+    "name": ".ex29",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073ac",
+    "name": ".ex30",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073b0",
+    "name": ".ex31",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073b4",
+    "name": ".ex32",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 12
+  },
+  {
+    "address": "0x810073c0",
+    "name": ".ex33",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 20
+  },
+  {
+    "address": "0x810073c0",
+    "name": "_restore_fp_context",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 20
+  },
+  {
+    "address": "0x810073d4",
+    "name": ".ex34",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073d8",
+    "name": ".ex35",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073dc",
+    "name": ".ex36",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073e0",
+    "name": ".ex37",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073e4",
+    "name": ".ex38",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073e8",
+    "name": ".ex39",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073ec",
+    "name": ".ex40",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073f0",
+    "name": ".ex41",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073f4",
+    "name": ".ex42",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073f8",
+    "name": ".ex43",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x810073fc",
+    "name": ".ex44",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007400",
+    "name": ".ex45",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007404",
+    "name": ".ex46",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007408",
+    "name": ".ex47",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100740c",
+    "name": ".ex48",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007410",
+    "name": ".ex49",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007414",
+    "name": ".ex50",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007418",
+    "name": ".ex51",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100741c",
+    "name": ".ex52",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007420",
+    "name": ".ex53",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007424",
+    "name": ".ex54",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007428",
+    "name": ".ex55",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100742c",
+    "name": ".ex56",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007430",
+    "name": ".ex57",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007434",
+    "name": ".ex58",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007438",
+    "name": ".ex59",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100743c",
+    "name": ".ex60",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007440",
+    "name": ".ex61",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007444",
+    "name": ".ex62",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007448",
+    "name": ".ex63",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100744c",
+    "name": ".ex64",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007450",
+    "name": ".ex65",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 16
+  },
+  {
+    "address": "0x81007460",
+    "name": "fault",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 32
+  },
+  {
+    "address": "0x81007480",
+    "name": "resume",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 168
+  },
+  {
+    "address": "0x81007528",
+    "name": "_save_fp",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 160
+  },
+  {
+    "address": "0x810075c8",
+    "name": "_restore_fp",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 160
+  },
+  {
+    "address": "0x81007668",
+    "name": "_init_fpu",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 312
+  },
+  {
+    "address": "0x810077a0",
+    "name": "handle_sys",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 208
+  },
+  {
+    "address": "0x81007870",
+    "name": "load_a4",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007874",
+    "name": "load_a5",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007878",
+    "name": "load_a6",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x8100787c",
+    "name": "load_a7",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81007880",
+    "name": "loads_done",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 40
+  },
+  {
+    "address": "0x810078a8",
+    "name": "syscall_common",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 84
+  },
+  {
+    "address": "0x810078fc",
+    "name": "o32_syscall_exit",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x81007904",
+    "name": "syscall_trace_entry",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 148
+  },
+  {
+    "address": "0x81007998",
+    "name": "bad_stack",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 24
+  },
+  {
+    "address": "0x810079b0",
+    "name": "bad_stack_a4",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 12
+  },
+  {
+    "address": "0x810079bc",
+    "name": "bad_stack_a5",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 12
+  },
+  {
+    "address": "0x810079c8",
+    "name": "bad_stack_a6",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 12
+  },
+  {
+    "address": "0x810079d4",
+    "name": "bad_stack_a7",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 12
+  },
+  {
+    "address": "0x810079e0",
+    "name": "illegal_syscall",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 24
+  },
+  {
+    "address": "0x810079f8",
+    "name": "sys_syscall",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 112
+  },
+  {
+    "address": "0x81007a68",
+    "name": "einval",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 12
+  },
+  {
+    "address": "0x81007a74",
+    "name": "sys_call_table",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 1452
+  },
+  {
+    "address": "0x81008020",
+    "name": "__clear_page_start",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 296
+  },
+  {
+    "address": "0x81008020",
+    "name": "clear_page",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 296
+  },
+  {
+    "address": "0x81008148",
+    "name": "__clear_page_end",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 1352
+  },
+  {
+    "address": "0x81008148",
+    "name": "__copy_page_start",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 1352
+  },
+  {
+    "address": "0x81008148",
+    "name": "copy_page",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 1352
+  },
+  {
+    "address": "0x81008690",
+    "name": "__copy_page_end",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 288
+  },
+  {
+    "address": "0x81008690",
+    "name": "tlb_do_page_fault_0",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 288
+  },
+  {
+    "address": "0x810087b0",
+    "name": "tlb_do_page_fault_1",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 288
+  },
+  {
+    "address": "0x810088d0",
+    "name": "tlbmiss_handler_setup_pgd",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 72
+  },
+  {
+    "address": "0x810088d0",
+    "name": "tlbmiss_handler_setup_pgd_start",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 72
+  },
+  {
+    "address": "0x81008918",
+    "name": "handle_tlbm",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 512
+  },
+  {
+    "address": "0x81008918",
+    "name": "tlbmiss_handler_setup_pgd_end",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 512
+  },
+  {
+    "address": "0x81008b18",
+    "name": "handle_tlbm_end",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 512
+  },
+  {
+    "address": "0x81008b18",
+    "name": "handle_tlbs",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 512
+  },
+  {
+    "address": "0x81008d18",
+    "name": "handle_tlbl",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 512
+  },
+  {
+    "address": "0x81008d18",
+    "name": "handle_tlbs_end",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 512
+  },
+  {
+    "address": "0x81008f18",
+    "name": "handle_tlbl_end",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x81008f20",
+    "name": "except_vec2_generic",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 64
+  },
+  {
+    "address": "0x81008f60",
+    "name": "csum_partial",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 1408
+  },
+  {
+    "address": "0x810094e0",
+    "name": "__csum_partial_copy_from_user",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x810094e0",
+    "name": "__csum_partial_copy_kernel",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x810094e0",
+    "name": "__csum_partial_copy_to_user",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 8
+  },
+  {
+    "address": "0x810094e8",
+    "name": "csum_partial_copy_nocheck",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 984
+  },
+  {
+    "address": "0x810098c0",
+    "name": "memmove",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 32
+  },
+  {
+    "address": "0x810098e0",
+    "name": "__rmemcpy",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 92
+  },
+  {
+    "address": "0x8100993c",
+    "name": "__copy_user_inatomic",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 36
+  },
+  {
+    "address": "0x81009960",
+    "name": "memcpy",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81009964",
+    "name": "__copy_user",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 4
+  },
+  {
+    "address": "0x81009968",
+    "name": "__copy_user_common",
+    "type": "t",
+    "kind": "function",
+    "binding": "local",
+    "owner": "kernel",
+    "size": 728
+  },
+  {
+    "address": "0x81009c40",
+    "name": "memset",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 28
+  },
+  {
+    "address": "0x81009c5c",
+    "name": "__bzero",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 356
+  },
+  {
+    "address": "0x81009dc0",
+    "name": "__strlen_kernel_asm",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 0
+  },
+  {
+    "address": "0x81009dc0",
+    "name": "__strlen_user_asm",
+    "type": "T",
+    "kind": "function",
+    "binding": "global",
+    "owner": "kernel",
+    "size": 0
+  }
+]

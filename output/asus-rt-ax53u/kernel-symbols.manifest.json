@@ -1,0 +1,19 @@
+{
+  "architecture": "mips:isa32r2",
+  "bits": 32,
+  "duplicate_entries": 0,
+  "elf": "kernel-symbols.elf",
+  "elf_sha256": "880d55ca440d7d2b7ad6fd83a91bd4ac7b98a09cc7e07d1e137b7f131899c478",
+  "endian": "little",
+  "ignored_lines": 2,
+  "json": "kernel-symbols.json",
+  "json_sha256": "b4cd39a1d7a6d35f0272538e59de1408e57d70b200a52446227d62c21e18686d",
+  "owners": {
+    "kernel": 200
+  },
+  "schema": 1,
+  "source": "/tmp/claude-1000/-home-witchtape-bug-bounty-asus-router/a57f5c66-b9f7-494a-8c4c-db6ca1a4b853/scratchpad/asus-kallsyms",
+  "source_sha256": "ef2a49d034c328a5012a113ea8dbafce20ca1dd80639d411c3aef00a060de9c5",
+  "symbols": 200,
+  "zero_addresses": 0
+}

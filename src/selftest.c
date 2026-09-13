@@ -24,6 +24,8 @@ static atomic_t interrupt_pending = ATOMIC_INIT(0);
 static unsigned long selftest_cpu_mask;
 static volatile unsigned long selftest_break_trap_epoch;
 static volatile unsigned long selftest_break_launch_cpus;
+static volatile unsigned long selftest_trace_trap_epoch;
+static volatile unsigned long selftest_trace_launch_cpus;
 /* Keep synchronization state outside the CPU's eight-byte watch granule. */
 static volatile unsigned long selftest_watch_trap_epoch
 	__attribute__((aligned(8)));
@@ -37,6 +39,10 @@ volatile unsigned long kgdbstub_selftest_watch_cpus;
 volatile unsigned long kgdbstub_selftest_break_epoch;
 volatile unsigned long kgdbstub_selftest_break_ready;
 volatile unsigned long kgdbstub_selftest_break_release;
+volatile unsigned long kgdbstub_selftest_trace_cpus;
+volatile unsigned long kgdbstub_selftest_trace_epoch;
+volatile unsigned long kgdbstub_selftest_trace_ready;
+volatile unsigned long kgdbstub_selftest_trace_release;
 volatile unsigned long kgdbstub_selftest_watch_epoch;
 volatile unsigned long kgdbstub_selftest_watch_ready;
 volatile unsigned long kgdbstub_selftest_watch_release;
@@ -115,6 +121,27 @@ void selftest_record_watch(unsigned long addr)
 	}
 }
 
+void selftest_record_trace(unsigned long addr)
+{
+	unsigned long epoch;
+
+	if (selftest &&
+	    (addr == (unsigned long)kgdbstub_trace_test_ordinary ||
+	     addr == (unsigned long)kgdbstub_trace_test_branch)) {
+		set_bit(smp_processor_id(),
+			(unsigned long *)&kgdbstub_selftest_trace_cpus);
+		epoch = READ_ONCE(selftest_trace_trap_epoch);
+#if KGDBSTUB_TARGET_SMP
+		if (epoch) {
+			selftest_wait_for_cpu_mask(&kgdbstub_selftest_trace_cpus);
+			WRITE_ONCE(selftest_trace_trap_epoch, 0);
+		}
+#else
+		(void)epoch;
+#endif
+	}
+}
+
 void selftest_release_break_workers(void)
 {
 	unsigned long epoch = READ_ONCE(kgdbstub_selftest_break_epoch);
@@ -136,6 +163,18 @@ void selftest_release_watch_workers(void)
 		WRITE_ONCE(selftest_watch_trap_epoch, epoch);
 		smp_wmb();
 		WRITE_ONCE(kgdbstub_selftest_watch_release, epoch);
+	}
+}
+
+void selftest_release_trace_workers(void)
+{
+	unsigned long epoch = READ_ONCE(kgdbstub_selftest_trace_epoch);
+
+	if (epoch && READ_ONCE(kgdbstub_selftest_trace_release) != epoch) {
+		WRITE_ONCE(selftest_trace_launch_cpus, 0);
+		WRITE_ONCE(selftest_trace_trap_epoch, epoch);
+		smp_wmb();
+		WRITE_ONCE(kgdbstub_selftest_trace_release, epoch);
 	}
 }
 
@@ -178,6 +217,7 @@ static int kgdbstub_selftest_thread(void *unused)
 	unsigned long cpu = (unsigned long)unused;
 	unsigned long value = 0x13579bdfUL ^ cpu;
 	unsigned long break_epoch, seen_break = 0;
+	unsigned long trace_epoch, seen_trace = 0;
 	unsigned long watch_epoch, seen_watch = 0;
 	unsigned long worker_cpu;
 #if KGDBSTUB_TARGET_SMP
@@ -230,6 +270,31 @@ static int kgdbstub_selftest_thread(void *unused)
 		if (!point_done)
 			value = kgdbstub_selftest_point(value);
 
+		trace_epoch = READ_ONCE(kgdbstub_selftest_trace_epoch);
+		if (trace_epoch && trace_epoch != seen_trace) {
+			worker_cpu = smp_processor_id();
+			set_bit(worker_cpu,
+				(unsigned long *)&kgdbstub_selftest_trace_ready);
+			while (READ_ONCE(kgdbstub_selftest_trace_release) !=
+			       trace_epoch && !kthread_should_stop()) {
+				set_current_state(TASK_INTERRUPTIBLE);
+				schedule_timeout(1);
+				__set_current_state(TASK_RUNNING);
+			}
+			if (kthread_should_stop())
+				break;
+#if KGDBSTUB_TARGET_SMP
+			smp_rmb();
+			worker_cpu = smp_processor_id();
+			set_bit(worker_cpu,
+				(unsigned long *)&selftest_trace_launch_cpus);
+			selftest_wait_for_launch_mask(&selftest_trace_launch_cpus);
+#endif
+			value = kgdbstub_trace_test_ordinary(value);
+			value = kgdbstub_trace_test_branch(value);
+			seen_trace = trace_epoch;
+		}
+
 		watch_epoch = READ_ONCE(kgdbstub_selftest_watch_epoch);
 		if (watch_epoch && watch_epoch != seen_watch) {
 			worker_cpu = smp_processor_id();
@@ -266,6 +331,7 @@ static void selftest_workers_stop(void)
 #endif
 
 	selftest_release_break_workers();
+	selftest_release_trace_workers();
 	selftest_release_watch_workers();
 #if KGDBSTUB_TARGET_SMP
 	for (cpu = 0; cpu < NR_CPUS; cpu++) {
@@ -347,13 +413,19 @@ int selftest_start(void)
 	kgdbstub_selftest_break_epoch = 0;
 	kgdbstub_selftest_break_ready = 0;
 	kgdbstub_selftest_break_release = 0;
+	kgdbstub_selftest_trace_cpus = 0;
+	kgdbstub_selftest_trace_epoch = 0;
+	kgdbstub_selftest_trace_ready = 0;
+	kgdbstub_selftest_trace_release = 0;
 	kgdbstub_selftest_watch_epoch = 0;
 	kgdbstub_selftest_watch_ready = 0;
 	kgdbstub_selftest_watch_release = 0;
 	selftest_cpu_mask = 0;
 	selftest_break_trap_epoch = 0;
+	selftest_trace_trap_epoch = 0;
 	selftest_watch_trap_epoch = 0;
 	selftest_break_launch_cpus = 0;
+	selftest_trace_launch_cpus = 0;
 	selftest_watch_launch_cpus = 0;
 #if KGDBSTUB_TARGET_SMP
 	for (cpu = 0; cpu < NR_CPUS; cpu++) {
@@ -384,11 +456,14 @@ int selftest_start(void)
 	printk(KERN_INFO
 	       "kgdbstub: selftest point=%p watch=%p memory=%p "
 	       "break_cpus=%p break_epoch=%p break_ready=%p "
+	       "trace_cpus=%p trace_epoch=%p trace_ready=%p "
 	       "watch_cpus=%p watch_epoch=%p watch_ready=%p "
 	       "(per-CPU workers active)\n",
 	       kgdbstub_selftest_point, &kgdbstub_selftest_value[0],
 	       &kgdbstub_selftest_memory, &kgdbstub_selftest_break_cpus,
 	       &kgdbstub_selftest_break_epoch, &kgdbstub_selftest_break_ready,
+	       &kgdbstub_selftest_trace_cpus, &kgdbstub_selftest_trace_epoch,
+	       &kgdbstub_selftest_trace_ready,
 	       &kgdbstub_selftest_watch_cpus, &kgdbstub_selftest_watch_epoch,
 	       &kgdbstub_selftest_watch_ready);
 	return 0;

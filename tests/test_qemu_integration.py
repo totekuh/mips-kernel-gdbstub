@@ -2,7 +2,16 @@ from __future__ import annotations
 
 import unittest
 
-from qemu_integration import KERNEL_FAILURE_RE, SELFTEST_RE, SMP_SELFTEST_RE
+from qemu_integration import (
+    KERNEL_FAILURE_RE,
+    SELFTEST_RE,
+    SMP_SELFTEST_RE,
+    TRACE_ARM_RE,
+    TRACE_SELFTEST_RE,
+    parse_timeout_report,
+    parse_trace_report,
+    validate_trace_report,
+)
 
 
 class QemuIntegrationTests(unittest.TestCase):
@@ -38,7 +47,8 @@ class QemuIntegrationTests(unittest.TestCase):
     def test_smp_selftest_controls_are_distinctly_parsed(self) -> None:
         match = SMP_SELFTEST_RE.search(
             b"break_cpus=c0040000 break_epoch=c0040004 "
-            b"break_ready=c0040008 watch_cpus=c004000c "
+            b"break_ready=c0040008 trace_cpus=c0050000 "
+            b"trace_epoch=c0050004 trace_ready=c0050008 watch_cpus=c004000c "
             b"watch_epoch=c0040010 watch_ready=c0040014"
         )
         self.assertIsNotNone(match)
@@ -53,6 +63,54 @@ class QemuIntegrationTests(unittest.TestCase):
                 b"c0040014",
             ),
         )
+
+    def test_trace_selftest_controls_are_parsed(self) -> None:
+        match = TRACE_SELFTEST_RE.search(
+            b"trace_cpus=c0050000 trace_epoch=c0050004 trace_ready=c0050008"
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(match.groups(), (b"c0050000", b"c0050004", b"c0050008"))
+
+    def test_trace_arm_log_is_parsed(self) -> None:
+        match = TRACE_ARM_RE.search(
+            b"kgdbstub: one-shot trace armed addr=c0012340 insn=24820001"
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(match.groups(), (b"c0012340", b"24820001"))
+
+    def test_trace_report_requires_restored_instruction(self) -> None:
+        fields = parse_trace_report(
+            b"QEMU_KGDBSTUB_TRACE_BEGIN\n"
+            b"state: complete\nhit_count: 1\nrecord_valid: 1\n"
+            b"restore_error: 0\ncurrent_error: 0\n"
+            b"saved_insn: 0x24820001\ncurrent_insn: 0x24820001\n"
+            b"trace_addr: 0xc0010000\nbreak_addr: 0xc0010000\n"
+            b"epc: 0xc0010000\ncpu: 1\ncause: 0x24\nstatus: 0x1\n"
+            b"trap_status: 0x1\ntrap_irqs_masked: 0\n"
+            b"a0: 0x0\na1: 0x0\na2: 0x0\na3: 0x0\n"
+            b"sp: 0xc1000000\nra: 0xc0011000\n"
+            b"collision_count: 1\n"
+            b"QEMU_KGDBSTUB_TRACE_END\n"
+        )
+        validate_trace_report(fields, 1)
+
+    def test_trace_report_ignores_interleaved_printk_suffix(self) -> None:
+        fields = parse_trace_report(
+            b"QEMU_KGDBSTUB_TRACE_BEGIN\n"
+            b"state: complete\nrecord_valid: 1kgdbstub: GDB disconnected\n"
+            b"QEMU_KGDBSTUB_TRACE_END\n"
+        )
+        self.assertEqual(fields["record_valid"], "1")
+
+    def test_timeout_report_is_parsed(self) -> None:
+        fields = parse_timeout_report(
+            b"QEMU_KGDBSTUB_TIMEOUT_BEGIN\n"
+            b"enabled: 1\ntimeout_count: 1\n"
+            b"stop_kind: software_breakpoint\ncleanup_error: 0\n"
+            b"QEMU_KGDBSTUB_TIMEOUT_END\n"
+        )
+        self.assertEqual(fields["stop_kind"], "software_breakpoint")
+        self.assertEqual(fields["cleanup_error"], "0")
 
 
 if __name__ == "__main__":

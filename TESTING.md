@@ -24,6 +24,29 @@ runtime target guard to reject module insertion. Successful runs are rejected
 if the console contains a kernel oops, panic, warning trace, stub failure, or
 missing target identity.
 
+`make qemu-test` also performs four isolated cold boots: a fixed ordinary
+tracepoint, a fixed conditional-branch tracepoint, unload while an unhit
+tracepoint is armed, and an ordinary-stop timeout with an intentionally silent
+RSP client. On SMP profiles the hit tests force every emulated CPU into the same
+BREAK before any CPU may restore it. They require one captured record, the
+expected stale-cache collision count, byte-for-byte instruction restoration,
+`/proc/kgdbstub_trace` persistence, rejection of a colliding RSP `Z0`, and clean
+unload both before and after a hit. The timeout test withholds the stop ACK past
+the deadline, sends a deliberately late continue, reconnects, verifies the
+original instruction, detaches, and validates `/proc/kgdbstub_timeout`.
+
+The internal `trace_selftest` module parameter exists only to select those
+deterministic assembly targets; real targets use `trace_addr` and
+`trace_once=1`. To repeat any isolated path across three cold boots, invoke the
+harness directly with `--rounds 3`, for example:
+
+```sh
+python3 tests/qemu_integration.py \
+  --directory output/qemu/asus-rt-ax53u --cpu 34Kf --smp 2 \
+  --trace-test timeout --rounds 3 \
+  --expect-log 'target=ASUS RT-AX53U kernel=4.4.198'
+```
+
 To include the actual `pygdbmi-mcp` stdio server:
 
 ```sh

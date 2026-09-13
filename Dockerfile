@@ -220,6 +220,7 @@ RUN cd /build/linux \
         /build/qemu/init.c -o /build/qemu/init \
     && printf '%s\n' \
         'dir /dev 0755 0 0' \
+        'dir /proc 0555 0 0' \
         'nod /dev/console 0600 0 0 c 5 1' \
         'file /init /build/qemu/init 0755 0 0' \
         'file /kgdbstub.ko /build/kgdbstub/kgdbstub.ko 0644 0 0' \

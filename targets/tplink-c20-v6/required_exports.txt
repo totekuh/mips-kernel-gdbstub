@@ -26,7 +26,14 @@ param_ops_ulong
 printk
 probe_kernel_read
 probe_kernel_write
+proc_create_data
+remove_proc_entry
 schedule_timeout
+seq_lseek
+seq_printf
+seq_read
+single_open
+single_release
 snprintf
 sock_create_kern
 sock_release

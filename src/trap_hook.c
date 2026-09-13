@@ -110,6 +110,19 @@ static unsigned long break_address(struct pt_regs *regs)
 	return regs->cp0_epc + ((regs->cp0_cause & CAUSEF_BD) ? 4 : 0);
 }
 
+/* Called by trap_entry.S after the kernel's standard STI transition. */
+asmlinkage int kgdbstub_trace_exception(struct pt_regs *regs,
+					int exception_code)
+{
+	unsigned long addr;
+
+	if (exception_code != 9)
+		return 0;
+	addr = break_address(regs);
+	selftest_record_trace(addr);
+	return trace_handle_break(regs, addr);
+}
+
 static long signext16(u32 value)
 {
 	return (long)(s16)(value & 0xffff);
@@ -228,6 +241,8 @@ int setup_step(int report, int rearm_watch)
 	next = compute_next_pc(pc, kgdb.regs);
 	if (!next || (next & 3) || next == pc)
 		return -EOPNOTSUPP;
+	if (trace_is_registered(next))
+		return -EBUSY;
 
 	uses_bp = bp_is_ours(next);
 	if (!uses_bp) {
@@ -302,7 +317,8 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 {
 	unsigned long addr;
 	unsigned long flags;
-	int report = 1, signal = 5, ret;
+	unsigned long timeout;
+	int cleanup_error = 0, report = 1, signal = 5, timed_out = 0, ret;
 
 	if (kgdb.shutting_down) {
 		if (exception_code == 9 && kgdb.step_emulated) {
@@ -430,15 +446,58 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 #else
 	INIT_COMPLETION(kgdb.resume_event);
 #endif
-	kgdb.stopped = 1;
+	kgdb.resume_step = 0;
+	kgdb.resume_step_report = 0;
+	kgdb.resume_step_rearm_watch = 0;
+	kgdb.resume_rearm_bp = 0;
+	kgdb.resume_rearm_watch = 0;
+	kgdb.stop_epoch++;
+	if (!kgdb.stop_epoch)
+		kgdb.stop_epoch++;
+	atomic_set(&kgdb.resume_owner, KGDB_RESUME_WAITING);
+	smp_wmb();
+	WRITE_ONCE(kgdb.stopped, 1);
 	complete(&kgdb.stop_event);
 	for (;;) {
-		wait_for_completion(&kgdb.resume_event);
+		/* Watchpoint fan-out needs explicit cleanup; keep its old policy. */
+		timeout = kgdb.stop_kind == KGDB_STOP_WATCH ? 0 :
+			stop_timeout_ticks();
+		if (!timeout) {
+			wait_for_completion(&kgdb.resume_event);
+		} else if (!wait_for_completion_timeout(&kgdb.resume_event,
+							 timeout)) {
+			ret = atomic_cmpxchg(&kgdb.resume_owner,
+					      KGDB_RESUME_WAITING,
+					      KGDB_RESUME_TIMEOUT);
+			if (ret == KGDB_RESUME_WAITING)
+				timed_out = 1;
+			else if (ret == KGDB_RESUME_GDB)
+				/* GDB claimed the epoch just before the timer edge. */
+				wait_for_completion(&kgdb.resume_event);
+		}
 		/*
 		 * Install a temporary step breakpoint from the exception owner.
 		 * The server task must never expose one while this owner is parked.
 		 */
 		local_irq_save(flags);
+		if (timed_out) {
+			kgdb.resume_step = 0;
+			kgdb.resume_step_report = 0;
+			kgdb.resume_step_rearm_watch = 0;
+			kgdb.resume_rearm_bp = 0;
+			kgdb.resume_rearm_watch = 0;
+			if (kgdb.stop_kind == KGDB_STOP_SWBP) {
+				ret = bp_remove(kgdb.stop_addr);
+				if (ret && ret != -ENOENT) {
+					cleanup_error = ret;
+					bp_remove_all();
+				}
+			}
+			bp_resume_all();
+			stop_timeout_record(kgdb.stop_epoch, cleanup_error);
+			kgdb.stop_kind = KGDB_STOP_NONE;
+			break;
+		}
 		if (kgdb.resume_step) {
 			ret = setup_step(kgdb.resume_step_report,
 					 kgdb.resume_step_rearm_watch);
@@ -450,6 +509,9 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 				printk(KERN_ERR
 				       "kgdbstub: cannot prepare step at %08lx: %d\n",
 				       kgdb.regs[REG_EPC], ret);
+				atomic_set(&kgdb.resume_owner,
+					   KGDB_RESUME_WAITING);
+				smp_wmb();
 				complete(&kgdb.stop_event);
 				continue;
 			}
@@ -466,7 +528,9 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 		kgdb.resume_rearm_watch = 0;
 		hwwp_rearm_all();
 	}
-	kgdb.stopped = 0;
+	WRITE_ONCE(kgdb.stopped, 0);
+	smp_wmb();
+	atomic_set(&kgdb.resume_owner, KGDB_RESUME_IDLE);
 	local_irq_restore(flags);
 	trap_release();
 	complete(&kgdb.resumed_event);

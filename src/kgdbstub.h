@@ -18,6 +18,8 @@
 
 #include "target_config.h"
 
+struct pt_regs;
+
 /* Linux 2.6.36 predates the READ_ONCE/WRITE_ONCE spellings. */
 #ifndef READ_ONCE
 #define READ_ONCE(x) (*(volatile typeof(x) *)&(x))
@@ -46,6 +48,11 @@
 #define KGDB_STOP_WATCH 3
 #define KGDB_STOP_INTERRUPT 4
 
+#define KGDB_RESUME_IDLE     0
+#define KGDB_RESUME_WAITING  1
+#define KGDB_RESUME_GDB      2
+#define KGDB_RESUME_TIMEOUT  3
+
 struct kgdb_state {
 	unsigned long regs[NUM_REGS];
 	int           stopped;          /* 1 = waiting for GDB command */
@@ -68,6 +75,8 @@ struct kgdb_state {
 	unsigned long step_from_addr;   /* suspended user BP to reinstall */
 	int           stop_kind;
 	unsigned long stop_addr;
+	atomic_t      resume_owner;     /* exactly one GDB/timeout wake owner */
+	unsigned long stop_epoch;
 	int           watch_type;       /* 1=write, 2=read, 3=access */
 	int           shutting_down;
 };
@@ -116,10 +125,29 @@ void hwwp_disable_cpus(void);
 void flush_insn(unsigned long addr);
 void flush_deferred_insns(void);
 
+/* ---- one-shot non-blocking tracepoint ---- */
+int  trace_init(void);
+void trace_cleanup(void);
+int  trace_handle_break(struct pt_regs *regs, unsigned long addr);
+int  trace_is_registered(unsigned long addr);
+asmlinkage int kgdbstub_trace_exception(struct pt_regs *regs,
+					int exception_code);
+
+/* ---- trap-local ordinary-stop timeout ---- */
+int  stop_timeout_init(void);
+void stop_timeout_cleanup(void);
+unsigned long stop_timeout_ticks(void);
+void stop_timeout_record(unsigned long epoch, int cleanup_error);
+
 /* ---- step/trap internals ---- */
 unsigned long compute_next_pc(unsigned long addr, unsigned long *regs);
 int setup_step(int report, int rearm_watch);
 void cancel_step(void);
+
+/* Assembly-only trace targets used by deterministic selftest coverage. */
+unsigned long kgdbstub_trace_test_ordinary(unsigned long value);
+unsigned long kgdbstub_trace_test_branch(unsigned long value);
+void kgdbstub_trace_resume(void);
 
 /* ---- gdb_stub.c ---- */
 int  gdb_server_start(int port);
@@ -131,8 +159,10 @@ void selftest_stop(void);
 int kgdbstub_request_interrupt(void);
 int kgdbstub_claim_interrupt(unsigned long addr);
 void selftest_record_break(unsigned long addr);
+void selftest_record_trace(unsigned long addr);
 void selftest_record_watch(unsigned long addr);
 void selftest_release_break_workers(void);
+void selftest_release_trace_workers(void);
 void selftest_release_watch_workers(void);
 
 #endif /* KGDBSTUB_H */

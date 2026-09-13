@@ -103,6 +103,12 @@ qemu-test: qemu-image
 	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
 		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
 		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)"
+	@for trace_test in ordinary branch nohit timeout; do \
+		$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
+			--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
+			--trace-test "$$trace_test" \
+			--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)" || exit; \
+	done
 	@if [ "$(QEMU_SMP)" -gt 1 ]; then \
 		$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
 			--cpu "$(QEMU_CPU)" --smp 1 --expect-load-error \

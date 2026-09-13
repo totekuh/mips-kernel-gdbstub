@@ -101,17 +101,12 @@ int insn_write(unsigned long addr, u32 insn)
 	return ret;
 }
 
-/* Hit writeback/invalidate D, then invalidate I, for the containing line. */
-void flush_insn(unsigned long addr)
+/* Never fan out to another CPU; safe in a trap even when in_atomic() lies. */
+static void flush_insn_local(unsigned long addr)
 {
 #if KGDBSTUB_GLOBAL_ICACHE_FLUSH
-	if (irqs_disabled() || in_atomic()) {
-		local_flush_icache_range(addr, addr + sizeof(u32));
-		defer_insn_flush(addr);
-		return;
-	}
-	flush_icache_range(addr, addr + sizeof(u32));
-	flush_deferred_insns();
+	local_flush_icache_range(addr, addr + sizeof(u32));
+	defer_insn_flush(addr);
 #else
 	__asm__ __volatile__(
 		".set push\n"
@@ -122,6 +117,21 @@ void flush_insn(unsigned long addr)
 		"sync\n"
 		".set pop\n"
 		: : "r" (addr) : "memory");
+#endif
+}
+
+/* Hit writeback/invalidate D, then invalidate I, for the containing line. */
+void flush_insn(unsigned long addr)
+{
+#if KGDBSTUB_GLOBAL_ICACHE_FLUSH
+	if (irqs_disabled() || in_atomic()) {
+		flush_insn_local(addr);
+		return;
+	}
+	flush_icache_range(addr, addr + sizeof(u32));
+	flush_deferred_insns();
+#else
+	flush_insn_local(addr);
 #endif
 }
 
@@ -153,6 +163,8 @@ int bp_set(unsigned long addr)
 
 	if ((addr & 3) || !kernel_addr_ok(addr, 4))
 		return -EINVAL;
+	if (trace_is_registered(addr))
+		return -EBUSY;
 
 	spin_lock_irqsave(&bp_lock, flags);
 	for (i = 0; i < MAX_BREAKPOINTS; i++) {

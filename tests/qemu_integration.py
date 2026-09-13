@@ -14,7 +14,13 @@ import time
 from pathlib import Path
 
 from rsp_smoke import RSP
-from smp_collision import run_smp_break_collision
+from smp_collision import (
+    attach_rsp,
+    read_word,
+    run_smp_break_collision,
+    wait_word_mask,
+    write_word,
+)
 
 SELFTEST_RE = re.compile(
     rb"kgdbstub: selftest point=([0-9a-fA-F]+) watch=([0-9a-fA-F]+) "
@@ -22,8 +28,26 @@ SELFTEST_RE = re.compile(
 )
 SMP_SELFTEST_RE = re.compile(
     rb"break_cpus=([0-9a-fA-F]+) break_epoch=([0-9a-fA-F]+) "
-    rb"break_ready=([0-9a-fA-F]+) watch_cpus=([0-9a-fA-F]+) "
+    rb"break_ready=([0-9a-fA-F]+).*?watch_cpus=([0-9a-fA-F]+) "
     rb"watch_epoch=([0-9a-fA-F]+) watch_ready=([0-9a-fA-F]+)"
+)
+TRACE_SELFTEST_RE = re.compile(
+    rb"trace_cpus=([0-9a-fA-F]+) trace_epoch=([0-9a-fA-F]+) "
+    rb"trace_ready=([0-9a-fA-F]+)"
+)
+TRACE_ARM_RE = re.compile(
+    rb"kgdbstub: one-shot trace armed addr=([0-9a-fA-F]+) "
+    rb"insn=([0-9a-fA-F]+)"
+)
+TRACE_REPORT_RE = re.compile(
+    rb"QEMU_KGDBSTUB_TRACE_BEGIN\r?\n(.*?)"
+    rb"QEMU_KGDBSTUB_TRACE_END",
+    re.DOTALL,
+)
+TIMEOUT_REPORT_RE = re.compile(
+    rb"QEMU_KGDBSTUB_TIMEOUT_BEGIN\r?\n(.*?)"
+    rb"QEMU_KGDBSTUB_TIMEOUT_END",
+    re.DOTALL,
 )
 KERNEL_FAILURE_RE = re.compile(
     rb"(?:Kernel panic|BUG:|WARNING:|Oops|Unable to handle kernel|"
@@ -79,6 +103,187 @@ def smp_selftest_addresses(log: Path) -> tuple[int, ...]:
     if not match:
         raise AssertionError("guest log lacks SMP self-test control addresses")
     return tuple(int(group, 16) for group in match.groups())
+
+
+def trace_selftest_addresses(log: Path) -> tuple[int, ...]:
+    match = TRACE_SELFTEST_RE.search(log.read_bytes())
+    if not match:
+        raise AssertionError("guest log lacks trace self-test control addresses")
+    return tuple(int(group, 16) for group in match.groups())
+
+
+def trace_armed_address(log: Path) -> int:
+    match = TRACE_ARM_RE.search(log.read_bytes())
+    if not match:
+        raise AssertionError("guest log lacks the armed trace address")
+    return int(match.group(1), 16)
+
+
+def wait_for_log_marker(
+    log: Path, process: subprocess.Popen[bytes], marker: bytes, timeout: float
+) -> bytes:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        data = log.read_bytes()
+        if marker in data:
+            return data
+        if b"QEMU_KGDBSTUB_UNLOAD_FAILED" in data:
+            raise AssertionError(
+                f"guest failed to unload trace module\n"
+                f"{data[-12000:].decode(errors='replace')}"
+            )
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"QEMU exited before {marker!r} ({process.returncode})\n"
+                f"{data[-12000:].decode(errors='replace')}"
+            )
+        time.sleep(0.05)
+    raise TimeoutError(
+        f"guest did not publish {marker!r}\n"
+        f"{log.read_text(errors='replace')[-12000:]}"
+    )
+
+
+def parse_trace_report(data: bytes) -> dict[str, str]:
+    match = TRACE_REPORT_RE.search(data)
+    if not match:
+        raise AssertionError("guest log lacks a complete trace report")
+    fields: dict[str, str] = {}
+    for raw_line in match.group(1).replace(b"\r", b"").splitlines():
+        key, separator, value = raw_line.partition(b":")
+        if separator:
+            value = value.strip()
+            scalar = re.match(
+                rb"(?:0x[0-9a-fA-F]+|-?[0-9]+|[A-Za-z_]+)", value
+            )
+            fields[key.decode()] = (
+                scalar.group(0) if scalar else value
+            ).decode()
+    return fields
+
+
+def parse_timeout_report(data: bytes) -> dict[str, str]:
+    match = TIMEOUT_REPORT_RE.search(data)
+    if not match:
+        raise AssertionError("guest log lacks a complete timeout report")
+    fields: dict[str, str] = {}
+    for raw_line in match.group(1).replace(b"\r", b"").splitlines():
+        key, separator, value = raw_line.partition(b":")
+        if separator:
+            fields[key.decode()] = value.strip().decode()
+    return fields
+
+
+def run_unresponsive_timeout(host: str, port: int, point: int) -> None:
+    rsp = attach_rsp(host, port)
+    try:
+        original = read_word(rsp, point)
+        if rsp.send(f"Z0,{point:x},4") != "OK":
+            raise AssertionError("timeout breakpoint insertion failed")
+        rsp.sock.sendall(RSP.frame(b"c"))
+        if rsp._byte() != b"+":
+            raise AssertionError("timeout continue was not acknowledged")
+        stop = rsp.recv_reply()
+        if not stop.startswith("T05"):
+            raise AssertionError(f"timeout stop was malformed: {stop!r}")
+
+        # Withhold the stop ACK until well after the 300 ms target timeout.
+        time.sleep(0.8)
+        rsp.sock.sendall(b"+")
+        rsp.sock.sendall(RSP.frame(b"c"))
+        if rsp._byte() != b"+":
+            raise AssertionError("late continue was not acknowledged")
+    finally:
+        rsp.close()
+
+    deadline = time.monotonic() + 2.0
+    recovered: RSP | None = None
+    while time.monotonic() < deadline:
+        try:
+            recovered = RSP(host, port, timeout=0.5)
+            if "PacketSize=fff" in recovered.send("qSupported"):
+                break
+            recovered.close()
+            recovered = None
+        except OSError:
+            if recovered:
+                recovered.close()
+                recovered = None
+            time.sleep(0.05)
+    if recovered is None:
+        raise AssertionError("stub did not accept a client after timeout")
+    try:
+        restored = read_word(recovered, point)
+        if restored != original:
+            raise AssertionError(
+                f"timeout left BREAK at {point:#x}: {restored:#x} != {original:#x}"
+            )
+        if recovered.send("D") != "OK":
+            raise AssertionError("post-timeout detach failed")
+    finally:
+        recovered.close()
+    print("RSP unresponsive-stop timeout and late continue: PASS")
+
+
+def trigger_trace_collision(
+    host: str,
+    port: int,
+    hit_cpus: int,
+    epoch_address: int,
+    ready_address: int,
+    trace_address: int,
+    expected_cpus: int,
+    epoch: int,
+) -> None:
+    rsp = attach_rsp(host, port, stop=False)
+    try:
+        write_word(rsp, hit_cpus, 0)
+        write_word(rsp, ready_address, 0)
+        write_word(rsp, epoch_address, epoch)
+        wait_word_mask(rsp, ready_address, expected_cpus)
+        if rsp.send(f"Z0,{trace_address:x},4") != "E01":
+            raise AssertionError("RSP breakpoint stole the private trace address")
+        rsp.sock.sendall(RSP.frame(b"c"))
+        if rsp._byte() != b"+":
+            raise AssertionError("trace rendezvous continue was not acknowledged")
+    finally:
+        rsp.close()
+
+
+def validate_trace_report(fields: dict[str, str], expected_collisions: int) -> None:
+    required = {
+        "state": "complete",
+        "hit_count": "1",
+        "record_valid": "1",
+        "restore_error": "0",
+        "current_error": "0",
+        "trap_irqs_masked": "0",
+    }
+    for key, expected in required.items():
+        if fields.get(key) != expected:
+            raise AssertionError(
+                f"trace report {key}={fields.get(key)!r}, expected {expected!r}"
+            )
+    if fields.get("current_insn") != fields.get("saved_insn"):
+        raise AssertionError(
+            f"trace instruction was not restored: {fields.get('current_insn')} "
+            f"!= {fields.get('saved_insn')}"
+        )
+    if fields.get("break_addr") != fields.get("trace_addr"):
+        raise AssertionError("captured BREAK address differs from trace address")
+    if fields.get("epc") != fields.get("trace_addr"):
+        raise AssertionError("trace did not capture the original instruction EPC")
+    for key in (
+        "cpu", "cause", "status", "trap_status", "a0", "a1", "a2",
+        "a3", "sp", "ra",
+    ):
+        if key not in fields:
+            raise AssertionError(f"trace report omitted {key}")
+    collisions = int(fields.get("collision_count", "-1"), 0)
+    if collisions < expected_collisions:
+        raise AssertionError(
+            f"trace collision count {collisions} < {expected_collisions}"
+        )
 
 
 def wait_for_load_error(
@@ -324,7 +529,8 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     (
                         "console=ttyS0 rdinit=/init "
                         "ip=10.0.2.15::10.0.2.2:255.255.255.0:"
-                        "qemu:eth0:off panic=1"
+                        "qemu:eth0:off panic=1 "
+                        f"kgdbstub.trace_test={args.trace_test or 'none'}"
                     ),
                     "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:4447",
                     "-device", "pcnet,netdev=net0",
@@ -345,7 +551,109 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                 point, watch, memory = wait_for_guest(
                     log, process, args.boot_timeout
                 )
+                if args.trace_test == "nohit":
+                    data = wait_for_log_marker(
+                        log,
+                        process,
+                        b"QEMU_KGDBSTUB_TRACE_END",
+                        args.gdb_timeout,
+                    )
+                    fields = parse_trace_report(data)
+                    required = {
+                        "state": "armed",
+                        "hit_count": "0",
+                        "record_valid": "0",
+                        "current_error": "0",
+                        "current_insn": "0x0005000d",
+                    }
+                    for key, expected in required.items():
+                        if fields.get(key) != expected:
+                            raise AssertionError(
+                                f"unhit trace report {key}={fields.get(key)!r}, "
+                                f"expected {expected!r}"
+                            )
+                    wait_for_log_marker(
+                        log,
+                        process,
+                        b"QEMU_KGDBSTUB_TRACE_UNLOAD_BEFORE_HIT",
+                        args.gdb_timeout,
+                    )
+                    assert_guest_log(log, args.expect_log)
+                    print("QEMU trace unload before hit: PASS")
+                    return
                 wait_for_port(port, 10)
+                if args.trace_test == "timeout":
+                    run_unresponsive_timeout("127.0.0.1", port, int(point, 0))
+                    data = wait_for_log_marker(
+                        log,
+                        process,
+                        b"QEMU_KGDBSTUB_TIMEOUT_END",
+                        args.gdb_timeout,
+                    )
+                    fields = parse_timeout_report(data)
+                    required = {
+                        "enabled": "1",
+                        "timeout_ms": "300",
+                        "timeout_count": "1",
+                        "record_valid": "1",
+                        "stop_kind": "software_breakpoint",
+                        "stop_addr": point,
+                        "epc": point,
+                        "cleanup_error": "0",
+                    }
+                    for key, expected in required.items():
+                        if fields.get(key) != expected:
+                            raise AssertionError(
+                                f"timeout report {key}={fields.get(key)!r}, "
+                                f"expected {expected!r}"
+                            )
+                    cpu = int(fields.get("cpu", "-1"), 0)
+                    if cpu < 0 or cpu >= args.smp:
+                        raise AssertionError(f"timeout report has invalid CPU {cpu}")
+                    wait_for_log_marker(
+                        log,
+                        process,
+                        b"QEMU_KGDBSTUB_TIMEOUT_UNLOAD",
+                        args.gdb_timeout,
+                    )
+                    assert_guest_log(log, args.expect_log)
+                    print("QEMU ordinary-stop timeout: PASS")
+                    return
+                if args.trace_test in ("ordinary", "branch"):
+                    trace_cpus, trace_epoch, trace_ready = (
+                        trace_selftest_addresses(log)
+                    )
+                    trace_address = trace_armed_address(log)
+                    trigger_trace_collision(
+                        "127.0.0.1",
+                        port,
+                        trace_cpus,
+                        trace_epoch,
+                        trace_ready,
+                        trace_address,
+                        (1 << args.smp) - 1,
+                        int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
+                    )
+                    data = wait_for_log_marker(
+                        log,
+                        process,
+                        b"QEMU_KGDBSTUB_TRACE_END",
+                        args.gdb_timeout,
+                    )
+                    fields = parse_trace_report(data)
+                    validate_trace_report(fields, max(args.smp - 1, 0))
+                    wait_for_log_marker(
+                        log,
+                        process,
+                        b"QEMU_KGDBSTUB_TRACE_UNLOAD_AFTER_HIT",
+                        args.gdb_timeout,
+                    )
+                    assert_guest_log(log, args.expect_log)
+                    print(
+                        f"QEMU one-shot {args.trace_test} trace: PASS "
+                        f"collisions={fields['collision_count']}"
+                    )
+                    return
                 if args.smp > 1:
                     break_cpus, break_epoch, break_ready, *_ = (
                         smp_selftest_addresses(log)
@@ -417,6 +725,10 @@ def main() -> None:
     parser.add_argument("--gdb-timeout", type=float, default=45)
     parser.add_argument("--mcp-timeout", type=float, default=90)
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument(
+        "--trace-test", choices=("ordinary", "branch", "nohit", "timeout"),
+        help="run one deterministic tracepoint or timeout/unload scenario",
+    )
     parser.add_argument(
         "--mcp-python",
         help="Python interpreter with the mcp package; enables the MCP regression",

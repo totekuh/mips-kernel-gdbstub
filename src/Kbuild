@@ -1,4 +1,4 @@
 obj-m := kgdbstub.o
-kgdbstub-objs := gdb_stub.o trap_entry.o trap_hook.o breakpoints.o selftest.o target.o
+kgdbstub-objs := gdb_stub.o trap_entry.o trap_hook.o breakpoints.o trace.o stop_timeout.o selftest.o target.o
 
 ccflags-y := -DMODULE_PORT=$(MODULE_PORT) -Wall -Werror
