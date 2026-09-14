@@ -7,26 +7,29 @@ import time
 from rsp_smoke import RSP
 
 
-def read_word(rsp: RSP, address: int) -> int:
+def read_word(rsp: RSP, address: int, endian: str = "little") -> int:
     payload = rsp.send(f"m{address:x},4")
     if len(payload) != 8:
         raise AssertionError(f"short word read at {address:#x}: {payload!r}")
-    return int.from_bytes(bytes.fromhex(payload), "little")
+    return int.from_bytes(bytes.fromhex(payload), endian)
 
 
-def write_word(rsp: RSP, address: int, value: int) -> None:
-    payload = int(value & 0xFFFFFFFF).to_bytes(4, "little").hex()
+def write_word(
+    rsp: RSP, address: int, value: int, endian: str = "little"
+) -> None:
+    payload = int(value & 0xFFFFFFFF).to_bytes(4, endian).hex()
     if rsp.send(f"M{address:x},4:{payload}") != "OK":
         raise AssertionError(f"word write failed at {address:#x}")
 
 
 def wait_word_mask(
-    rsp: RSP, address: int, expected: int, timeout: float = 8.0
+    rsp: RSP, address: int, expected: int, timeout: float = 8.0,
+    endian: str = "little",
 ) -> int:
     deadline = time.monotonic() + timeout
     observed = 0
     while time.monotonic() < deadline:
-        observed = read_word(rsp, address)
+        observed = read_word(rsp, address, endian)
         if observed & expected == expected:
             return observed
         time.sleep(0.05)
@@ -70,19 +73,22 @@ def run_smp_break_collision(
     ready_address: int,
     expected_cpus: int,
     epoch: int,
+    endian: str = "little",
 ) -> None:
     rsp = attach_rsp(host, port, stop=False)
     try:
-        write_word(rsp, hit_cpus, 0)
-        write_word(rsp, ready_address, 0)
-        write_word(rsp, epoch_address, epoch)
-        wait_word_mask(rsp, ready_address, expected_cpus)
+        write_word(rsp, hit_cpus, 0, endian)
+        write_word(rsp, ready_address, 0, endian)
+        write_word(rsp, epoch_address, epoch, endian)
+        wait_word_mask(rsp, ready_address, expected_cpus, endian=endian)
         if rsp.send(f"Z0,{point:x},4") != "OK":
             raise AssertionError("SMP breakpoint insertion failed")
         stop = continue_to_stop(rsp)
         if not stop.startswith("T05"):
             raise AssertionError(f"SMP breakpoint stop was malformed: {stop!r}")
-        observed = wait_word_mask(rsp, hit_cpus, expected_cpus, timeout=2.0)
+        observed = wait_word_mask(
+            rsp, hit_cpus, expected_cpus, timeout=2.0, endian=endian
+        )
         if rsp.send(f"z0,{point:x},4") != "OK":
             raise AssertionError("SMP breakpoint removal failed")
         if rsp.send("D") != "OK":
@@ -104,16 +110,17 @@ def run_smp_watch_collisions(
     ready_address: int,
     expected_cpus: int,
     epoch: int,
+    endian: str = "little",
 ) -> None:
     for offset, (rsp_type, stop_kind) in enumerate(
         ((2, "watch:"), (3, "rwatch:"), (4, "awatch:"))
     ):
         rsp = attach_rsp(host, port, stop=False)
         try:
-            write_word(rsp, hit_cpus, 0)
-            write_word(rsp, ready_address, 0)
-            write_word(rsp, epoch_address, epoch + offset)
-            wait_word_mask(rsp, ready_address, expected_cpus)
+            write_word(rsp, hit_cpus, 0, endian)
+            write_word(rsp, ready_address, 0, endian)
+            write_word(rsp, epoch_address, epoch + offset, endian)
+            wait_word_mask(rsp, ready_address, expected_cpus, endian=endian)
             if rsp.send(f"Z{rsp_type},{watch:x},4") != "OK":
                 raise AssertionError(f"Z{rsp_type} watchpoint insertion failed")
             stop = continue_to_stop(rsp)
@@ -121,7 +128,9 @@ def run_smp_watch_collisions(
                 raise AssertionError(
                     f"Z{rsp_type} watchpoint stop was malformed: {stop!r}"
                 )
-            observed = wait_word_mask(rsp, hit_cpus, expected_cpus, timeout=2.0)
+            observed = wait_word_mask(
+                rsp, hit_cpus, expected_cpus, timeout=2.0, endian=endian
+            )
             if rsp.send(f"z{rsp_type},{watch:x},4") != "OK":
                 raise AssertionError(f"z{rsp_type} watchpoint removal failed")
             if rsp.send("D") != "OK":

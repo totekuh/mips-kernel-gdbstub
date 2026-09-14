@@ -14,6 +14,7 @@ REQUIRED_KEYS = {
     "IMAGE_TAG",
     "TARGET_TRIPLE",
     "TARGET_ARCH",
+    "TARGET_ENDIAN",
     "GCC_VER",
     "BINUTILS_VER",
     "KERNEL_SOURCE_KIND",
@@ -50,7 +51,7 @@ class TargetProfileTests(unittest.TestCase):
     def test_expected_profiles_exist(self) -> None:
         self.assertEqual(
             [path.name for path in self.profiles()],
-            ["asus-rt-ax53u", "tplink-c20-v6"],
+            ["asus-rt-ax53u", "fritzbox-7590", "tplink-c20-v6"],
         )
 
     def test_profiles_are_internally_consistent(self) -> None:
@@ -68,8 +69,9 @@ class TargetProfileTests(unittest.TestCase):
                 )
                 values = read_make_assignments(profile / "target.mk")
                 self.assertFalse(REQUIRED_KEYS - values.keys())
-                self.assertIn(values["KERNEL_SOURCE_KIND"], {"tar", "git"})
+                self.assertIn(values["KERNEL_SOURCE_KIND"], {"avm", "tar", "git"})
                 self.assertEqual(values["EXPECTED_ELF_FLAGS"], "0x70001001")
+                self.assertIn(values["TARGET_ENDIAN"], {"little", "big"})
                 self.assertEqual(values["MODULE_PORT"], "4447")
                 self.assertGreaterEqual(int(values["QEMU_SMP"]), 1)
 

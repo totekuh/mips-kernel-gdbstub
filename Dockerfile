@@ -23,7 +23,7 @@ RUN rm -f /etc/apt/sources.list.d/debian.sources \
     && rm -rf /var/lib/apt/lists/*
 
 # -------------------------------------------------------------------
-# Stage 1: Build the profile's freestanding mipsel cross-compiler
+# Stage 1: Build the profile's freestanding MIPS cross-compiler
 # -------------------------------------------------------------------
 WORKDIR /build
 
@@ -39,7 +39,7 @@ ARG BINUTILS_SHA256
 # Binutils
 RUN curl -fsSL "${BINUTILS_URL}" -o /tmp/binutils.tar.bz2 \
     && echo "${BINUTILS_SHA256}  /tmp/binutils.tar.bz2" | sha256sum -c - \
-    && tar xjf /tmp/binutils.tar.bz2 -C /build \
+    && tar xf /tmp/binutils.tar.bz2 -C /build \
     && rm /tmp/binutils.tar.bz2
 
 RUN mkdir -p /build/binutils-build && cd /build/binutils-build \
@@ -54,7 +54,7 @@ RUN mkdir -p /build/binutils-build && cd /build/binutils-build \
 # GCC (C only, freestanding — kernel modules don't need libc)
 RUN curl -fsSL "${GCC_URL}" -o /tmp/gcc.tar.bz2 \
     && echo "${GCC_SHA256}  /tmp/gcc.tar.bz2" | sha256sum -c - \
-    && tar xjf /tmp/gcc.tar.bz2 -C /build \
+    && tar xf /tmp/gcc.tar.bz2 -C /build \
     && rm /tmp/gcc.tar.bz2
 
 # GCC needs GMP/MPFR/MPC (and, for newer releases, ISL) in its source tree.
@@ -97,14 +97,21 @@ ARG KERNEL_OLD_CONFIG
 ARG KERNEL_BUILD_NAME
 ARG KERNEL_SWRT_NAME
 ARG TARGET_PROFILE=tplink-c20-v6
+ARG TARGET_ENDIAN=little
 
 RUN set -eu; \
     if [ "${KERNEL_SOURCE_KIND}" = tar ]; then \
         wget -q --tries=5 --timeout=30 "${LINUX_URL}" -O /tmp/linux.tar.xz; \
         echo "${LINUX_SHA256}  /tmp/linux.tar.xz" | sha256sum -c -; \
-        tar xJf /tmp/linux.tar.xz -C /build; \
+        tar xf /tmp/linux.tar.xz -C /build; \
         mv "/build/linux-${LINUX_VER}" /build/linux; \
         rm /tmp/linux.tar.xz; \
+    elif [ "${KERNEL_SOURCE_KIND}" = avm ]; then \
+        wget -q --tries=5 --timeout=30 "${LINUX_URL}" -O /tmp/avm-source.tar.gz; \
+        echo "${LINUX_SHA256}  /tmp/avm-source.tar.gz" | sha256sum -c -; \
+        tar xzf /tmp/avm-source.tar.gz -C /build ./sources/kernel/linux; \
+        mv /build/sources/kernel/linux /build/linux; \
+        rm -rf /build/sources /tmp/avm-source.tar.gz; \
     elif [ "${KERNEL_SOURCE_KIND}" = git ]; then \
         git init /build/kernel-source; \
         cd /build/kernel-source; \
@@ -152,7 +159,7 @@ RUN make -C /build/linux \
 
 # Verify the module
 RUN file kgdbstub.ko | grep -q 'MIPS' \
-    && readelf -h kgdbstub.ko | grep -qi 'little endian'
+    && readelf -h kgdbstub.ko | grep -qi "${TARGET_ENDIAN} endian"
 
 # -------------------------------------------------------------------
 # Collect output
@@ -169,6 +176,7 @@ RUN mkdir -p /output \
         "target_profile=${TARGET_PROFILE}" \
         "target_name=${TARGET_NAME}" \
         "target_status=${TARGET_STATUS}" \
+        "target_endian=${TARGET_ENDIAN}" \
         "target_triple=${TARGET_TRIPLE}" \
         "target_arch=${TARGET_ARCH}" \
         "gcc=${GCC_VER}" \
@@ -222,6 +230,8 @@ RUN cd /build/linux \
         'dir /dev 0755 0 0' \
         'dir /proc 0555 0 0' \
         'nod /dev/console 0600 0 0 c 5 1' \
+        'nod /dev/kmsg 0600 0 0 c 1 11' \
+        'nod /dev/ttyS0 0600 0 0 c 4 64' \
         'file /init /build/qemu/init 0755 0 0' \
         'file /kgdbstub.ko /build/kgdbstub/kgdbstub.ko 0644 0 0' \
         > /build/qemu/initramfs.list \
@@ -234,7 +244,7 @@ RUN cd /build/linux \
     && make ARCH=mips CROSS_COMPILE=${TARGET_TRIPLE}- oldnoconfig \
     && make -j4 ARCH=mips CROSS_COMPILE=${TARGET_TRIPLE}- \
         BUILD_NAME="${KERNEL_BUILD_NAME}" SWRT_NAME="${KERNEL_SWRT_NAME}" \
-        KCFLAGS=-Wno-unused-but-set-variable vmlinux \
+        KCFLAGS="-Wno-unused-but-set-variable -Wno-error=discarded-qualifiers" vmlinux \
     && mkdir -p /qemu-output \
     && cp vmlinux /qemu-output/ \
     && cp /build/kgdbstub/kgdbstub.ko /qemu-output/

@@ -8,6 +8,7 @@ initramfs, inserts the real `.ko`, and drives the TCP stub as a black box.
 make test
 make qemu-test
 make qemu-test TARGET=asus-rt-ax53u
+make qemu-test TARGET=fritzbox-7590
 make qemu-stress
 make qemu-stress TARGET=asus-rt-ax53u
 ```
@@ -19,6 +20,9 @@ asynchronous Ctrl-C through stock `gdb-multiarch` plus the raw RSP client.
 The ASUS guest runs with two emulated CPUs so the SMP guards and exception-hook
 path are exercised. Its deterministic selftest also forces both CPUs into the
 same software breakpoint before allowing either trap to proceed.
+The Fritz!Box profile selects big-endian `qemu-system-mips` and four emulated
+CPUs; QEMU coverage is compatibility testing only and does not qualify the
+physical GRX550 target.
 For SMP profiles, `qemu-test` also starts a one-CPU guest and requires the
 runtime target guard to reject module insertion. Successful runs are rejected
 if the console contains a kernel oops, panic, warning trace, stub failure, or

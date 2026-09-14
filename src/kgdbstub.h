@@ -2,7 +2,7 @@
  * kgdbstub.h — shared definitions for the MIPS kernel GDB stub module.
  *
  * Target-specific policy lives in target_config.h; protocol and trap code are
- * shared by all supported MIPS32r2 little-endian profiles.
+ * shared by all supported MIPS32r2 profiles.
  *
  * Three source files implement the stub:
  *   gdb_stub.c    — TCP server, GDB RSP packet parser, main command loop

@@ -174,10 +174,12 @@ def parse_timeout_report(data: bytes) -> dict[str, str]:
     return fields
 
 
-def run_unresponsive_timeout(host: str, port: int, point: int) -> None:
+def run_unresponsive_timeout(
+    host: str, port: int, point: int, endian: str
+) -> None:
     rsp = attach_rsp(host, port)
     try:
-        original = read_word(rsp, point)
+        original = read_word(rsp, point, endian)
         if rsp.send(f"Z0,{point:x},4") != "OK":
             raise AssertionError("timeout breakpoint insertion failed")
         rsp.sock.sendall(RSP.frame(b"c"))
@@ -213,7 +215,7 @@ def run_unresponsive_timeout(host: str, port: int, point: int) -> None:
     if recovered is None:
         raise AssertionError("stub did not accept a client after timeout")
     try:
-        restored = read_word(recovered, point)
+        restored = read_word(recovered, point, endian)
         if restored != original:
             raise AssertionError(
                 f"timeout left BREAK at {point:#x}: {restored:#x} != {original:#x}"
@@ -234,13 +236,14 @@ def trigger_trace_collision(
     trace_address: int,
     expected_cpus: int,
     epoch: int,
+    endian: str,
 ) -> None:
     rsp = attach_rsp(host, port, stop=False)
     try:
-        write_word(rsp, hit_cpus, 0)
-        write_word(rsp, ready_address, 0)
-        write_word(rsp, epoch_address, epoch)
-        wait_word_mask(rsp, ready_address, expected_cpus)
+        write_word(rsp, hit_cpus, 0, endian)
+        write_word(rsp, ready_address, 0, endian)
+        write_word(rsp, epoch_address, epoch, endian)
+        wait_word_mask(rsp, ready_address, expected_cpus, endian=endian)
         if rsp.send(f"Z0,{trace_address:x},4") != "E01":
             raise AssertionError("RSP breakpoint stole the private trace address")
         rsp.sock.sendall(RSP.frame(b"c"))
@@ -336,13 +339,14 @@ def run_gdb(
     port: int,
     point: str,
     memory: str,
+    endian: str,
     timeout: float,
 ) -> None:
     commands = f"""
 set pagination off
 set confirm off
 set architecture mips:isa32r2
-set endian little
+set endian {endian}
 set mipsfpu none
 target remote {host}:{port}
 info registers pc sp a0
@@ -390,13 +394,13 @@ quit
 
 
 def run_gdb_watchpoint(
-    gdb: str, host: str, port: int, watch: str, timeout: float
+    gdb: str, host: str, port: int, watch: str, endian: str, timeout: float
 ) -> bool:
     commands = f"""
 set pagination off
 set confirm off
 set architecture mips:isa32r2
-set endian little
+set endian {endian}
 set mipsfpu none
 target remote {host}:{port}
 watch *(unsigned int *){watch}
@@ -468,6 +472,7 @@ def run_mcp(
     point: str,
     watch: str,
     memory: str,
+    endian: str,
     timeout: float,
     *,
     skip_watchpoints: bool = True,
@@ -483,6 +488,7 @@ def run_mcp(
         "--point", point,
         "--watch", watch,
         "--memory", memory,
+        "--endian", endian,
         "--mcp-executable", executable,
         "--gdb", gdb,
     ]
@@ -583,7 +589,9 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     return
                 wait_for_port(port, 10)
                 if args.trace_test == "timeout":
-                    run_unresponsive_timeout("127.0.0.1", port, int(point, 0))
+                    run_unresponsive_timeout(
+                        "127.0.0.1", port, int(point, 0), args.endian
+                    )
                     data = wait_for_log_marker(
                         log,
                         process,
@@ -633,6 +641,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         trace_address,
                         (1 << args.smp) - 1,
                         int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
+                        args.endian,
                     )
                     data = wait_for_log_marker(
                         log,
@@ -667,6 +676,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         break_ready,
                         (1 << args.smp) - 1,
                         int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
+                        args.endian,
                     )
                 subprocess.run(
                     [
@@ -678,10 +688,11 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     timeout=30,
                 )
                 run_gdb(
-                    gdb, "127.0.0.1", port, point, memory, args.gdb_timeout
+                    gdb, "127.0.0.1", port, point, memory, args.endian,
+                    args.gdb_timeout
                 )
                 run_gdb_watchpoint(
-                    gdb, "127.0.0.1", port, watch, args.gdb_timeout
+                    gdb, "127.0.0.1", port, watch, args.endian, args.gdb_timeout
                 )
                 run_rsp_interrupt("127.0.0.1", port)
                 if args.mcp_python:
@@ -694,6 +705,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         point,
                         watch,
                         memory,
+                        args.endian,
                         args.mcp_timeout,
                         skip_watchpoints=True,
                     )
@@ -717,10 +729,11 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", type=Path, default=Path("output/qemu"))
-    parser.add_argument("--qemu", default="qemu-system-mipsel")
+    parser.add_argument("--qemu")
     parser.add_argument("--gdb", default="gdb-multiarch")
     parser.add_argument("--cpu", default="34Kf")
     parser.add_argument("--smp", type=int, default=1)
+    parser.add_argument("--endian", choices=("little", "big"), default="little")
     parser.add_argument("--boot-timeout", type=float, default=90)
     parser.add_argument("--gdb-timeout", type=float, default=45)
     parser.add_argument("--mcp-timeout", type=float, default=90)
@@ -746,10 +759,13 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    qemu = shutil.which(args.qemu)
+    qemu_name = args.qemu or (
+        "qemu-system-mips" if args.endian == "big" else "qemu-system-mipsel"
+    )
+    qemu = shutil.which(qemu_name)
     gdb = shutil.which(args.gdb)
     if not qemu or not gdb:
-        parser.error("qemu-system-mipsel and gdb-multiarch are required")
+        parser.error(f"{qemu_name} and gdb-multiarch are required")
     kernel = args.directory.resolve() / "vmlinux"
     if not kernel.is_file():
         parser.error(f"missing emulation kernel: {kernel}")

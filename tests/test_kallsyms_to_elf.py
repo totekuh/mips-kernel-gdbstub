@@ -82,6 +82,12 @@ class SymbolElfTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<H", self.elf, 18)[0], 8)
         self.assertEqual(struct.unpack_from("<I", self.elf, 36)[0], 0x70001001)
 
+    def test_emits_elf32_big_endian_mips32r2(self) -> None:
+        elf = build_elf(self.symbols, endian="big")
+        self.assertEqual(elf[:7], b"\x7fELF\x01\x02\x01")
+        self.assertEqual(struct.unpack_from(">H", elf, 18)[0], 8)
+        self.assertEqual(struct.unpack_from(">I", elf, 36)[0], 0x70001001)
+
     def test_output_is_deterministic_after_input_normalization(self) -> None:
         lines = SAMPLE.splitlines()
         reordered = parse_kallsyms(b"\n".join(reversed(lines))).symbols

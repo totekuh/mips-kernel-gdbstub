@@ -31,6 +31,7 @@ def run_smp_collision_suite(args: argparse.Namespace) -> None:
         int(args.break_ready, 0),
         expected,
         epoch,
+        args.endian,
     )
     run_smp_watch_collisions(
         args.host,
@@ -41,6 +42,7 @@ def run_smp_collision_suite(args: argparse.Namespace) -> None:
         int(args.watch_ready, 0),
         expected,
         epoch,
+        args.endian,
     )
 
 
@@ -165,6 +167,7 @@ def main() -> None:
     parser.add_argument("--watch", required=True)
     parser.add_argument("--memory", required=True)
     parser.add_argument("--gdb", default="gdb-multiarch")
+    parser.add_argument("--endian", choices=("little", "big"), default="little")
     parser.add_argument(
         "--watchpoints",
         choices=("enabled", "disabled", "skip"),
@@ -207,7 +210,10 @@ def main() -> None:
     if all(smp_args):
         run_smp_collision_suite(args)
     run_rsp_smoke(args.host, args.port, args.point if args.capacity_test else None)
-    run_gdb(args.gdb, args.host, args.port, args.point, args.memory, 45)
+    run_gdb(
+        args.gdb, args.host, args.port, args.point, args.memory,
+        args.endian, 45
+    )
     run_disconnect_cleanup(args.host, args.port, args.point)
     if args.watchpoints == "enabled":
         run_watch_capacity(args.host, args.port, args.watch, args.memory)
@@ -217,7 +223,7 @@ def main() -> None:
 
     if args.watchpoints != "skip":
         available = run_gdb_watchpoint(
-            args.gdb, args.host, args.port, args.watch, 45
+            args.gdb, args.host, args.port, args.watch, args.endian, 45
         )
         expected = args.watchpoints == "enabled"
         if available != expected:
@@ -235,6 +241,7 @@ def main() -> None:
             args.point,
             args.watch,
             args.memory,
+            args.endian,
             90,
             skip_watchpoints=args.watchpoints != "enabled",
             symbols_json=args.symbols_json,

@@ -80,6 +80,7 @@ def main() -> None:
     parser.add_argument("--target", required=True)
     parser.add_argument("--expected-vermagic", required=True)
     parser.add_argument("--expected-elf-flags", required=True)
+    parser.add_argument("--expected-endian", choices=("little", "big"), default="little")
     parser.add_argument("--required-exports", type=Path, required=True)
     args = parser.parse_args()
 
@@ -96,9 +97,14 @@ def main() -> None:
     elf_header = command("readelf", "-h", str(module))
     symbol_table = command("readelf", "-Ws", str(module))
     vermagic = command("modinfo", "-F", "vermagic", str(module)).strip()
-    if "ELF 32-bit LSB relocatable" not in file_output or "MIPS" not in file_output:
+    elf_class = "LSB" if args.expected_endian == "little" else "MSB"
+    if f"ELF 32-bit {elf_class} relocatable" not in file_output or "MIPS" not in file_output:
         raise ValueError(f"wrong module format: {file_output}")
-    for required in ("Class:                             ELF32", "little endian", "MIPS"):
+    for required in (
+        "Class:                             ELF32",
+        f"{args.expected_endian} endian",
+        "MIPS",
+    ):
         if required.lower() not in elf_header.lower():
             raise ValueError(f"ELF header lacks {required!r}")
     flags_match = re.search(r"Flags:\s+(0x[0-9a-fA-F]+)", elf_header)

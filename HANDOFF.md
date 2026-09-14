@@ -3,7 +3,10 @@
 This tree builds one MIPS kernel GDB stub from target profiles kept under
 `targets/`. The default `tplink-c20-v6` profile preserves the established
 Linux 2.6.36 behavior. `asus-rt-ax53u` adds the Linux 4.4.198 SMP compatibility
-path, verified on a four-CPU MT7621 router as well as QEMU.
+path, verified on a four-CPU MT7621 router as well as QEMU. `fritzbox-7590`
+adds the AVM GPL 08.25 GRX5/Linux 4.9.337 big-endian SMP build profile; its
+module load and parameter ABI are verified on hardware, while the atomic WiFi
+breakpoint path still needs a traffic-triggered debugger test.
 
 ## Implemented debugger surface
 
@@ -15,6 +18,7 @@ path, verified on a four-CPU MT7621 router as well as QEMU.
 - CP0 write/read/access watchpoints where enabled by the profile and CPU
 - One-shot, non-blocking software tracepoint with durable `/proc` capture
 - Optional trap-local timeout for ordinary debugger stops
+- Optional atomic-context breakpoint parking for isolated wired debugger paths
 - Optional self-test breakpoint and data addresses (`selftest=1`)
 - Runtime-symbol ELF/JSON generation from a captured `/proc/kallsyms`
 
@@ -28,6 +32,7 @@ checksums, retransmission, and bounded packet parsing.
 | --- | --- | --- | --- | --- | --- | --- |
 | `tplink-c20-v6` | 2.6.36 | MT7628 / 24Kc | UP | local MIPS cache ops | enabled | live verified |
 | `asus-rt-ax53u` | 4.4.198 | MT7621 / 1004Kc | 4-way SMP | exported global `flush_icache_range` | enabled; two data slots | live verified |
+| `fritzbox-7590` | 4.9.337 | GRX550 / interAptiv | 4 VPE SMP | exported global `flush_icache_range` | enabled; atomic path untested | live load verified |
 
 Every profile pins its toolchain, kernel source, configuration scripts,
 vermagic, ELF flags, expected undefined kernel exports, output path, and QEMU
@@ -39,6 +44,10 @@ The ASUS profile uses a pinned public SWRT Linux 4.4.198 scaffold because an
 exact vendor build tree is unavailable. Its module ABI, release, SMP config,
 MIPS flags, and unresolved exports match the locally extracted firmware and
 were accepted by the live vendor kernel.
+
+The Fritz!Box profile pins the AVM GPL 08.25 source bundle and SHA-256 digest,
+plus GCC 8.4.0 and binutils 2.32. Its module loads on the matching physical
+router; a WiFi traffic-triggered atomic stop remains the final acceptance test.
 
 ## Exception and breakpoint design
 
@@ -59,7 +68,11 @@ frame; colliding traps are contained rather than allowed to overwrite it. Other
 CPUs are not globally stopped, and all user software breakpoints are suspended
 while the owner is parked. This makes ordinary debugging usable but is not a
 full `stop_machine` debugger. Atomic/interrupt-context traps cannot sleep and
-are automatically stepped onward with a rate-limited warning.
+are automatically stepped onward with a rate-limited warning by default.
+`allow_atomic=1` overrides that guard and parks the trapped CPU; use it only
+when the debugger TCP path is independent of the trapped path, such as wired
+Ethernet while auditing Fritz!Box WiFi RX, and combine it with
+`stop_timeout_ms=5000` or similar.
 
 CP0 Watch registers are CPU-local. The SMP resume path snapshots the logical
 watch table, programs every online CPU with `on_each_cpu()`, and clears all CPUs
@@ -70,16 +83,17 @@ simultaneous exceptions cannot corrupt the single debugger frame.
 
 ## Build and verification
 
-`make` selects TP-Link; pass `TARGET=asus-rt-ax53u` for ASUS. Artifacts contain
+`make` selects TP-Link; pass `TARGET=asus-rt-ax53u` for ASUS or
+`TARGET=fritzbox-7590` for the AVM profile. Artifacts contain
 the module plus build, package, and SHA-256 manifests. `make verify` checks an
 existing selected artifact. `make symbols` is independent of the module build
-and creates a minimal ELF32 little-endian MIPS symbol companion plus normalized
-JSON. Those companions contain names and runtime addresses, not DWARF types,
+and creates a minimal ELF32 MIPS symbol companion in the selected profile's
+byte order plus normalized JSON. Those companions contain names and runtime addresses, not DWARF types,
 locals, source lines, or stable module relocation addresses.
 
-The automated contract is documented in [TESTING.md](TESTING.md). Both profiles
+The automated contract is documented in [TESTING.md](TESTING.md). Live-verified profiles
 must pass host unit tests, repeated cold QEMU boots, stock GDB operations, and
-the real `pygdbmi-mcp` stdio client before release. Both profiles have physical
+the real `pygdbmi-mcp` stdio client before release. Both live-verified profiles have physical
 router coverage. ASUS was exercised across repeated loads, relocations, vector
 restoration, cold reboot, parser abuse, breakpoint capacity, SMP collisions,
 branch stepping, hardware-watch capacity and collisions, live-watch disconnect

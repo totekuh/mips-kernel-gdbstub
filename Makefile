@@ -28,6 +28,7 @@ BUILD_ARGS := \
 	--build-arg TARGET_STATUS=$(TARGET_STATUS) \
 	--build-arg TARGET_TRIPLE=$(TARGET_TRIPLE) \
 	--build-arg TARGET_ARCH=$(TARGET_ARCH) \
+	--build-arg TARGET_ENDIAN=$(TARGET_ENDIAN) \
 	--build-arg GCC_VER=$(GCC_VER) \
 	--build-arg GCC_URL=$(GCC_URL) \
 	--build-arg GCC_SHA256=$(GCC_SHA256) \
@@ -55,6 +56,7 @@ all: extract
 help:
 	@echo "make                         — build the proven TP-Link module"
 	@echo "make TARGET=asus-rt-ax53u    — build the live-verified ASUS module"
+	@echo "make TARGET=fritzbox-7590     — build the live-load-verified Fritz!Box 7590 module"
 	@echo "make list-targets            — show target profiles"
 	@echo "make verify [TARGET=...]     — verify the existing artifact"
 	@echo "make test                    — run host-side unit tests"
@@ -87,6 +89,7 @@ verify:
 		--target "$(TARGET)" \
 		--expected-vermagic "$(EXPECTED_VERMAGIC)" \
 		--expected-elf-flags "$(EXPECTED_ELF_FLAGS)" \
+		--expected-endian "$(TARGET_ENDIAN)" \
 		--required-exports "targets/$(TARGET)/required_exports.txt"
 
 test:
@@ -102,22 +105,26 @@ qemu-image:
 qemu-test: qemu-image
 	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
 		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
+		--endian "$(TARGET_ENDIAN)" \
 		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)"
 	@for trace_test in ordinary branch nohit timeout; do \
 		$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
 			--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
+			--endian "$(TARGET_ENDIAN)" \
 			--trace-test "$$trace_test" \
 			--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)" || exit; \
 	done
 	@if [ "$(QEMU_SMP)" -gt 1 ]; then \
 		$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
-			--cpu "$(QEMU_CPU)" --smp 1 --expect-load-error \
-			"requires an SMP runtime"; \
+			--cpu "$(QEMU_CPU)" --smp 1 \
+			--endian "$(TARGET_ENDIAN)" \
+			--expect-load-error "requires an SMP runtime"; \
 	fi
 
 qemu-stress: qemu-image
 	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
 		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" --rounds 3 \
+		--endian "$(TARGET_ENDIAN)" \
 		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)"
 
 qemu-mcp-test: qemu-image
@@ -132,7 +139,8 @@ symbols:
 		echo "Save /proc/kallsyms as ./kallsyms, or set KALLSYMS=/path/to/snapshot" >&2; \
 		exit 2; \
 	fi
-	$(PYTHON) tools/kallsyms_to_elf.py --output "$(SYMBOL_OUTPUT)" -- "$(KALLSYMS)"
+	$(PYTHON) tools/kallsyms_to_elf.py --output "$(SYMBOL_OUTPUT)" \
+		--endian "$(TARGET_ENDIAN)" -- "$(KALLSYMS)"
 
 clean:
 	rm -rf $(OUTDIR)

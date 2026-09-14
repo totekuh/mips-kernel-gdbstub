@@ -1,6 +1,6 @@
 # mips-kernel-gdbstub
 
-A kernel-mode GDB Remote Serial Protocol stub for little-endian MIPS32r2
+A kernel-mode GDB Remote Serial Protocol stub for MIPS32r2
 routers. It builds a target-specific `.ko`; how that module reaches or is
 managed on the device is deliberately outside this project.
 
@@ -8,20 +8,24 @@ Supported profiles:
 
 - `tplink-c20-v6` — TP-Link Archer C20 V6 EU, Linux 2.6.36, live verified
 - `asus-rt-ax53u` — ASUS RT-AX53U, Linux 4.4.198 SMP, live verified
+- `fritzbox-7590` — AVM Fritz!Box 7590 GRX5, Linux 4.9.337 big-endian SMP, live module load verified
 
 Build with Docker and GNU Make:
 
 ```sh
 make
 make TARGET=asus-rt-ax53u
+make TARGET=fritzbox-7590
 ```
 
-The modules are written to `output/kgdbstub.ko` and
-`output/asus-rt-ax53u/kgdbstub.ko`. Use only the profile matching the exact
+The module is written to the selected profile directory, such as
+`output/tplink-c20-v6/kgdbstub.ko` or `output/fritzbox-7590/kgdbstub.ko`. Use only the profile matching the exact
 router kernel. After arranging deployment yourself, load the module through
 your normal privileged module-management mechanism; its parameters are
 `port=4447`, `selftest=0`, optional `vector_table=0`, and optional
-`stop_timeout_ms=0`.
+`stop_timeout_ms=0`. `allow_atomic=0` preserves the default atomic-context
+auto-continue behavior; set it to `1` only when the debugger path is
+independent of the code being stopped.
 
 For a hot path which cannot safely park in GDB, arm a one-shot tracepoint at
 module load instead:
@@ -63,7 +67,7 @@ Connect with ordinary GDB:
 
 ```gdb
 set architecture mips:isa32r2
-set endian little
+set endian little  # use big for fritzbox-7590
 set mipsfpu none
 target remote ROUTER_IP:4447
 ```
@@ -75,8 +79,9 @@ all four MT7621 CPUs; that CPU exposes two usable data-watch slots. MIPS hardwar
 watchpoints operate on an eight-byte minimum address granule.
 
 For runtime symbols, save the target's `/proc/kallsyms` locally and run
-`make symbols KALLSYMS=/path/to/kallsyms`. This creates an ELF for ordinary
-GDB and JSON for `pygdbmi-mcp` under the selected output directory.
+`make symbols KALLSYMS=/path/to/kallsyms`. This creates an ELF with the
+selected profile's byte order for ordinary GDB and JSON for `pygdbmi-mcp`
+under the selected output directory.
 
 Run `make test`, `make qemu-test`, or `make qemu-mcp-test` for regression
 coverage. See [TESTING.md](TESTING.md) and [HANDOFF.md](HANDOFF.md) for the full

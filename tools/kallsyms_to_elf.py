@@ -230,9 +230,12 @@ def _align(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
 
 
-def build_elf(symbols: list[Symbol]) -> bytes:
+def build_elf(symbols: list[Symbol], *, endian: str = "little") -> bytes:
     if not symbols:
         raise ValueError("cannot build an ELF without symbols")
+    if endian not in {"little", "big"}:
+        raise ValueError(f"unsupported ELF endianness: {endian}")
+    prefix = "<" if endian == "little" else ">"
     sizes = _symbol_sizes(symbols)
     runtime_sections = _runtime_sections(symbols, sizes)
     if len(runtime_sections) + 4 >= MAX_ELF_SECTIONS:
@@ -250,7 +253,7 @@ def build_elf(symbols: list[Symbol]) -> bytes:
     symtab = bytearray(b"\0" * 16)  # STN_UNDEF
     for index, section in enumerate(runtime_sections, 1):
         symtab.extend(
-            struct.pack("<IIIBBH", 0, section.address, 0, 3, 0, index)
+            struct.pack(f"{prefix}IIIBBH", 0, section.address, 0, 3, 0, index)
         )  # STT_SECTION
     for symbol in ordered_symbols:
         shndx = (
@@ -262,7 +265,7 @@ def build_elf(symbols: list[Symbol]) -> bytes:
         info = (symbol.binding << 4) | symbol.elf_type
         symtab.extend(
             struct.pack(
-                "<IIIBBH",
+                f"{prefix}IIIBBH",
                 string_offsets[symbol.name],
                 symbol.address,
                 size,
@@ -292,9 +295,10 @@ def build_elf(symbols: list[Symbol]) -> bytes:
     output[strtab_offset : strtab_offset + len(strtab)] = strtab
     output[shstrtab_offset : shstrtab_offset + len(shstrtab)] = shstrtab
 
-    ident = b"\x7fELF\x01\x01\x01" + b"\0" * 9
+    data_encoding = b"\x01" if endian == "little" else b"\x02"
+    ident = b"\x7fELF\x01" + data_encoding + b"\x01" + b"\0" * 9
     output[:ELF_HEADER_SIZE] = struct.pack(
-        "<16sHHIIIIIHHHHHH",
+        f"{prefix}16sHHIIIIIHHHHHH",
         ident,
         2,  # ET_EXEC
         8,  # EM_MIPS
@@ -316,7 +320,7 @@ def build_elf(symbols: list[Symbol]) -> bytes:
     for section in runtime_sections:
         headers.append(
             struct.pack(
-                "<IIIIIIIIII",
+                f"{prefix}IIIIIIIIII",
                 section_name_offsets[section.name],
                 8,  # SHT_NOBITS: addresses exist on target, bytes do not live here
                 section.flags,
@@ -333,7 +337,7 @@ def build_elf(symbols: list[Symbol]) -> bytes:
     headers.extend(
         [
             struct.pack(
-                "<IIIIIIIIII",
+                f"{prefix}IIIIIIIIII",
                 section_name_offsets[".symtab"],
                 2,
                 0,
@@ -346,7 +350,7 @@ def build_elf(symbols: list[Symbol]) -> bytes:
                 16,
             ),
             struct.pack(
-                "<IIIIIIIIII",
+                f"{prefix}IIIIIIIIII",
                 section_name_offsets[".strtab"],
                 3,
                 0,
@@ -359,7 +363,7 @@ def build_elf(symbols: list[Symbol]) -> bytes:
                 0,
             ),
             struct.pack(
-                "<IIIIIIIIII",
+                f"{prefix}IIIIIIIIII",
                 section_name_offsets[".shstrtab"],
                 3,
                 0,
@@ -440,6 +444,7 @@ def main() -> int:
     parser.add_argument(
         "--strict", action="store_true", help="reject rather than ignore non-kallsyms lines"
     )
+    parser.add_argument("--endian", choices=("little", "big"), default="little")
     args = parser.parse_args()
 
     input_path = None if args.input == "-" else Path(args.input).expanduser()
@@ -447,7 +452,7 @@ def main() -> int:
     source = sys.stdin.buffer.read() if input_path is None else input_path.read_bytes()
     parsed = parse_kallsyms(source, strict=args.strict)
     sizes = _symbol_sizes(parsed.symbols)
-    elf = build_elf(parsed.symbols)
+    elf = build_elf(parsed.symbols, endian=args.endian)
 
     output = Path(args.output).expanduser()
     json_path = (
@@ -470,7 +475,7 @@ def main() -> int:
         "source_sha256": hashlib.sha256(source).hexdigest(),
         "architecture": "mips:isa32r2",
         "bits": 32,
-        "endian": "little",
+        "endian": args.endian,
         "symbols": len(parsed.symbols),
         "owners": dict(sorted(owners.items())),
         "ignored_lines": parsed.ignored_lines,

@@ -29,6 +29,11 @@ module_param(vector_table, ulong, 0400);
 MODULE_PARM_DESC(vector_table,
 	"exception_handlers[] address (zero: derive from EBase vector code)");
 
+static int allow_atomic;
+module_param(allow_atomic, int, 0644);
+MODULE_PARM_DESC(allow_atomic,
+	"allow breakpoint stops in atomic context (0=auto-continue, 1=park)");
+
 #if KGDBSTUB_TARGET_SMP
 static atomic_t trap_owner = ATOMIC_INIT(-1);
 
@@ -416,7 +421,7 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 	bp_suspend_all();
 
 	/* A kernel thread must be able to run the TCP stack while this task sleeps. */
-	if (in_atomic()) {
+	if (in_atomic() && !allow_atomic) {
 		if (printk_ratelimit())
 			printk(KERN_ERR
 			       "kgdbstub: trap at %08lx in atomic context; auto-continuing\n",

@@ -11,6 +11,8 @@ typedef unsigned long size_t;
 #define SYS_DELETE_MODULE 4129
 #define SYS_NANOSLEEP 4166
 #define O_RDONLY 0
+#define O_WRONLY 1
+#define O_NONBLOCK 04000
 
 static unsigned char module_image[512 * 1024];
 static char command_line[512];
@@ -62,6 +64,22 @@ static int text_contains(const char *text, const char *needle)
 
 static void say(const char *text)
 {
+	long descriptor;
+
+	descriptor = syscall3(SYS_OPEN, (long)"/dev/kmsg", O_WRONLY | O_NONBLOCK, 0);
+	if (descriptor >= 0) {
+		syscall3(SYS_WRITE, descriptor, (long)text, text_length(text));
+		syscall3(SYS_CLOSE, descriptor, 0, 0);
+		return;
+	}
+	descriptor = syscall3(SYS_OPEN, (long)"/dev/ttyS0", O_WRONLY | O_NONBLOCK, 0);
+	if (descriptor < 0)
+		descriptor = syscall3(SYS_OPEN, (long)"/dev/console", O_WRONLY, 0);
+	if (descriptor >= 0) {
+		syscall3(SYS_WRITE, descriptor, (long)text, text_length(text));
+		syscall3(SYS_CLOSE, descriptor, 0, 0);
+		return;
+	}
 	syscall3(SYS_WRITE, 1, (long)text, text_length(text));
 }
 

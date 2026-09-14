@@ -5,6 +5,7 @@ IMAGE_TAG := asus-rt-ax53u-gcc-5.4.0-linux-4.4.198-r1
 
 TARGET_TRIPLE := mipsel-linux
 TARGET_ARCH := mips32r2
+TARGET_ENDIAN := little
 GCC_VER := 5.4.0
 GCC_URL := http://ftp.gnu.org/gnu/gcc/gcc-5.4.0/gcc-5.4.0.tar.bz2
 GCC_SHA256 := 608df76dec2d34de6558249d8af4cbee21eceddbcb580d666f7a5a583ca3303a

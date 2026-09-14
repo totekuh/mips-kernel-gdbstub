@@ -120,7 +120,7 @@ async def exercise(args: argparse.Namespace) -> None:
                         "session_id": session_id,
                         "profile": {
                             "architecture": "mips:isa32r2",
-                            "endian": "little",
+                            "endian": args.endian,
                             "target": f"{args.host}:{args.port}",
                             "commands": ["set confirm off", "set mipsfpu none"],
                         },
@@ -342,6 +342,7 @@ def main() -> None:
     parser.add_argument("--point", required=True, help="selftest function address")
     parser.add_argument("--watch", required=True, help="selftest data address")
     parser.add_argument("--memory", required=True, help="stable writable test address")
+    parser.add_argument("--endian", choices=("little", "big"), default="little")
     parser.add_argument("--mcp-executable", default="pygdbmi-mcp")
     parser.add_argument("--gdb", default="gdb-multiarch")
     parser.add_argument("--symbols-json", help="normalized kallsyms JSON to import")

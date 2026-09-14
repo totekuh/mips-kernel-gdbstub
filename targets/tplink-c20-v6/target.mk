@@ -5,6 +5,7 @@ IMAGE_TAG := tplink-c20-v6-gcc-4.6.4-linux-2.6.36-r2
 
 TARGET_TRIPLE := mipsel-linux
 TARGET_ARCH := mips32r2
+TARGET_ENDIAN := little
 GCC_VER := 4.6.4
 GCC_URL := https://ftp.gnu.org/gnu/gcc/gcc-4.6.4/gcc-4.6.4.tar.bz2
 GCC_SHA256 := 35af16afa0b67af9b8eb15cafb76d2bc5f568540552522f5dc2c88dd45d977e8
