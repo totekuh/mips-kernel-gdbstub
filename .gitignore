@@ -5,3 +5,10 @@ __pycache__/
 /output/kernel-symbols.*
 /output/qemu/
 /kallsyms
+/ROADMAP.md
+/CLAUDE.md
+.claude/
+.idea/
+*.swp
+*.swo
+*~

@@ -125,7 +125,7 @@ void hwwp_disable_cpus(void);
 void flush_insn(unsigned long addr);
 void flush_deferred_insns(void);
 
-/* ---- one-shot non-blocking tracepoint ---- */
+/* ---- non-blocking tracepoint and bounded capture ring ---- */
 int  trace_init(void);
 void trace_cleanup(void);
 int  trace_handle_break(struct pt_regs *regs, unsigned long addr);

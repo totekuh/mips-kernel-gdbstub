@@ -78,6 +78,12 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.groups(), (b"c0012340", b"24820001"))
 
+        match = TRACE_ARM_RE.search(
+            b"kgdbstub: trace armed addr=c0012340 insn=24820001 count=4"
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(match.groups(), (b"c0012340", b"24820001"))
+
     def test_trace_report_requires_restored_instruction(self) -> None:
         fields = parse_trace_report(
             b"QEMU_KGDBSTUB_TRACE_BEGIN\n"

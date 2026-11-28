@@ -36,8 +36,8 @@ TRACE_SELFTEST_RE = re.compile(
     rb"trace_ready=([0-9a-fA-F]+)"
 )
 TRACE_ARM_RE = re.compile(
-    rb"kgdbstub: one-shot trace armed addr=([0-9a-fA-F]+) "
-    rb"insn=([0-9a-fA-F]+)"
+	rb"kgdbstub: (?:one-shot )?trace armed addr=([0-9a-fA-F]+) "
+	rb"insn=([0-9a-fA-F]+)"
 )
 TRACE_REPORT_RE = re.compile(
     rb"QEMU_KGDBSTUB_TRACE_BEGIN\r?\n(.*?)"
@@ -663,6 +663,58 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         f"collisions={fields['collision_count']}"
                     )
                     return
+                if args.trace_test == "multishot":
+                    trace_cpus, trace_epoch, trace_ready = (
+                        trace_selftest_addresses(log)
+                    )
+                    trace_address = trace_armed_address(log)
+                    trigger_trace_collision(
+                        "127.0.0.1",
+                        port,
+                        trace_cpus,
+                        trace_epoch,
+                        trace_ready,
+                        trace_address,
+                        (1 << args.smp) - 1,
+                        int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
+                        args.endian,
+                    )
+                    data = wait_for_log_marker(
+                        log,
+                        process,
+                        b"QEMU_KGDBSTUB_TRACE_END",
+                        args.gdb_timeout,
+                    )
+                    fields = parse_trace_report(data)
+                    required = {
+                        "state": "complete",
+                        "trace_count": "4",
+                        "capture_limit": "4",
+                        "hit_count": "4",
+                        "record_count": "4",
+                        "record_valid": "1",
+                        "restore_error": "0",
+                        "deref_size": "4",
+                        "deref_captured": "4",
+                        "deref_error": "0",
+                    }
+                    for key, expected in required.items():
+                        if fields.get(key) != expected:
+                            raise AssertionError(
+                                f"multishot trace report {key}="
+                                f"{fields.get(key)!r}, expected {expected!r}"
+                            )
+                    if len(re.findall(rb"^record: ", data, re.MULTILINE)) != 4:
+                        raise AssertionError("multishot trace report omitted a record")
+                    wait_for_log_marker(
+                        log,
+                        process,
+                        b"QEMU_KGDBSTUB_TRACE_UNLOAD_AFTER_HIT",
+                        args.gdb_timeout,
+                    )
+                    assert_guest_log(log, args.expect_log)
+                    print("QEMU four-hit trace and dereference capture: PASS")
+                    return
                 if args.smp > 1:
                     break_cpus, break_epoch, break_ready, *_ = (
                         smp_selftest_addresses(log)
@@ -739,7 +791,8 @@ def main() -> None:
     parser.add_argument("--mcp-timeout", type=float, default=90)
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument(
-        "--trace-test", choices=("ordinary", "branch", "nohit", "timeout"),
+        "--trace-test",
+        choices=("ordinary", "branch", "multishot", "nohit", "timeout"),
         help="run one deterministic tracepoint or timeout/unload scenario",
     )
     parser.add_argument(
@@ -773,6 +826,8 @@ def main() -> None:
         parser.error("--rounds must be positive")
     if args.smp < 1:
         parser.error("--smp must be positive")
+    if args.trace_test == "multishot" and args.smp < 4:
+        parser.error("multishot trace requires at least four QEMU CPUs")
     if args.mcp_python:
         mcp_python = shutil.which(args.mcp_python)
         if not mcp_python:

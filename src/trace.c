@@ -1,12 +1,14 @@
-/* One-shot, trap-local software tracepoint with durable /proc reporting. */
+/* Trap-local software tracepoint with durable /proc reporting. */
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/errno.h>
+#include <linux/jiffies.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 #include <linux/kthread.h>
 #include <linux/delay.h>
 #include <linux/smp.h>
+#include <linux/uaccess.h>
 #include <asm/mipsregs.h>
 #include <asm/ptrace.h>
 
@@ -23,8 +25,11 @@ enum trace_state {
 	TRACE_FAILED,
 };
 
+#define TRACE_RING_CAPACITY 64
+#define TRACE_DEREF_MAX 256
+
 struct trace_record {
-	unsigned long hit_count;
+	unsigned long sequence;
 	unsigned long cpu;
 	unsigned long break_addr;
 	unsigned long epc;
@@ -37,17 +42,40 @@ struct trace_record {
 	unsigned long a3;
 	unsigned long sp;
 	unsigned long ra;
-	int restore_error;
-	int valid;
+	unsigned long timestamp;
+	unsigned long deref_addr;
+	unsigned long deref_size;
+	unsigned long deref_captured;
+	int deref_error;
+	unsigned char deref_data[TRACE_DEREF_MAX];
 };
 
 static unsigned long trace_addr;
 module_param(trace_addr, ulong, 0400);
-MODULE_PARM_DESC(trace_addr, "one-shot kernel instruction trace address");
+MODULE_PARM_DESC(trace_addr, "kernel instruction trace address");
 
 static int trace_once;
 module_param(trace_once, int, 0400);
 MODULE_PARM_DESC(trace_once, "require one-shot trace policy for trace_addr");
+
+static int trace_count = -1;
+module_param(trace_count, int, 0400);
+MODULE_PARM_DESC(trace_count,
+	"trace hits to capture (-1=use trace_once, 0=unlimited, maximum 64)");
+
+static int trace_deref_reg = -1;
+module_param(trace_deref_reg, int, 0400);
+MODULE_PARM_DESC(trace_deref_reg,
+	"register number used as the memory-capture base (-1=disabled)");
+
+static int trace_deref_offset;
+module_param(trace_deref_offset, int, 0400);
+MODULE_PARM_DESC(trace_deref_offset, "signed offset added to the capture base");
+
+static unsigned long trace_deref_size;
+module_param(trace_deref_size, ulong, 0400);
+MODULE_PARM_DESC(trace_deref_size,
+	"bytes to capture from the dereference base (maximum 256)");
 
 static int trace_selftest;
 module_param(trace_selftest, int, 0400);
@@ -57,15 +85,19 @@ MODULE_PARM_DESC(trace_selftest,
 static unsigned long trace_restore_delay_ms = 100;
 module_param(trace_restore_delay_ms, ulong, 0400);
 MODULE_PARM_DESC(trace_restore_delay_ms,
-	"delay before deferred one-shot instruction restore (maximum 60000 ms)");
+	"delay before deferred instruction restore (maximum 60000 ms)");
 
 static atomic_t trace_state = ATOMIC_INIT(TRACE_DISABLED);
 static atomic_t trace_collisions = ATOMIC_INIT(0);
+static atomic_t trace_hit_count = ATOMIC_INIT(0);
 static unsigned long trace_saved_insn;
-static struct trace_record trace_record;
+static struct trace_record trace_ring[TRACE_RING_CAPACITY];
+static DEFINE_SPINLOCK(trace_ring_lock);
 static struct task_struct *trace_restore_thread;
 static int trace_branch;
 static struct proc_dir_entry *trace_proc;
+static unsigned long trace_limit;
+static int trace_restore_error;
 
 static const char *trace_state_name(int state)
 {
@@ -163,14 +195,14 @@ static int trace_restore_worker(void *unused)
 	(void)unused;
 	for (;;) {
 		state = atomic_read(&trace_state);
-		if (state == TRACE_CLAIMED &&
-		    atomic_cmpxchg(&trace_state, TRACE_CLAIMED,
-				   TRACE_RESTORING) == TRACE_CLAIMED) {
+		if (state == TRACE_DISARMING &&
+		    atomic_cmpxchg(&trace_state, TRACE_DISARMING,
+				   TRACE_RESTORING) == TRACE_DISARMING) {
 			/* Let the interrupted hot path leave its driver lock domain. */
 			if (trace_restore_delay_ms)
 				msleep(trace_restore_delay_ms);
 			ret = insn_write(trace_addr, (u32)trace_saved_insn);
-			trace_record.restore_error = ret;
+			trace_restore_error = ret;
 			smp_wmb();
 			atomic_set(&trace_state,
 				   ret ? TRACE_FAILED : TRACE_COMPLETE);
@@ -183,16 +215,79 @@ static int trace_restore_worker(void *unused)
 	return 0;
 }
 
+static int trace_snapshot(unsigned long sequence,
+			  struct trace_record *snapshot)
+{
+	struct trace_record *record;
+	unsigned long marker;
+
+	record = &trace_ring[sequence % TRACE_RING_CAPACITY];
+	marker = READ_ONCE(record->sequence);
+	if (marker != sequence + 1)
+		return 0;
+	smp_rmb();
+	memcpy(snapshot, record, sizeof(*snapshot));
+	smp_rmb();
+	return READ_ONCE(record->sequence) == marker;
+}
+
+static void trace_print_record(struct seq_file *file,
+			       struct trace_record *record)
+{
+	unsigned long i;
+
+	seq_printf(file,
+		   "record: %lu\n"
+		   "cpu: %lu\n"
+		   "break_addr: 0x%08lx\n"
+		   "epc: 0x%08lx\n"
+		   "cause: 0x%08lx\n"
+		   "status: 0x%08lx\n"
+		   "trap_status: 0x%08lx\n"
+		   "trap_irqs_masked: %u\n"
+		   "a0: 0x%08lx\n"
+		   "a1: 0x%08lx\n"
+		   "a2: 0x%08lx\n"
+		   "a3: 0x%08lx\n"
+		   "sp: 0x%08lx\n"
+		   "ra: 0x%08lx\n"
+		   "timestamp: %lu\n"
+		   "deref_addr: 0x%08lx\n"
+		   "deref_size: %lu\n"
+		   "deref_captured: %lu\n"
+		   "deref_error: %d\n"
+		   "restore_error: %d\n"
+		   "deref_data: ",
+		   record->sequence - 1, record->cpu, record->break_addr,
+		   record->epc, record->cause, record->status,
+		   record->trap_status,
+		   !!((record->trap_status & ST0_EXL) ||
+		      !(record->trap_status & ST0_IE)),
+		   record->a0, record->a1, record->a2, record->a3,
+		   record->sp, record->ra, record->timestamp,
+		   record->deref_addr, record->deref_size,
+		   record->deref_captured, record->deref_error,
+		   trace_restore_error);
+	if (!record->deref_captured) {
+		seq_printf(file, "-\n");
+		return;
+	}
+	for (i = 0; i < record->deref_captured; i++)
+		seq_printf(file, "%02x", record->deref_data[i]);
+	seq_printf(file, "\n");
+}
+
 static int trace_proc_show(struct seq_file *file, void *unused)
 {
 	u32 current_insn = 0;
 	int current_error = 0;
 	int state = atomic_read(&trace_state);
-	int valid = READ_ONCE(trace_record.valid);
+	int total = atomic_read(&trace_hit_count);
+	unsigned long first;
+	unsigned long sequence;
+	struct trace_record snapshot;
 
 	(void)unused;
-	if (valid)
-		smp_rmb();
 	if (trace_addr)
 		current_error = insn_read(trace_addr, &current_insn);
 	seq_printf(file,
@@ -204,41 +299,36 @@ static int trace_proc_show(struct seq_file *file, void *unused)
 		   "saved_insn: 0x%08lx\n"
 		   "current_insn: 0x%08x\n"
 		   "current_error: %d\n"
-		   "hit_count: %lu\n"
+		   "trace_count: %d\n"
+		   "capture_limit: %lu\n"
+		   "hit_count: %d\n"
+		   "record_count: %lu\n"
 		   "collision_count: %d\n"
 		   "record_valid: %u\n",
-		   trace_addr != 0, trace_once ? "once" : "none",
+		   trace_addr != 0,
+		   trace_limit == 1 ? "once" :
+		   (trace_addr ? "multi" : "none"),
 		   trace_state_name(state), trace_restore_delay_ms,
 		   trace_addr, trace_saved_insn,
 		   current_insn, current_error,
-		   valid ? trace_record.hit_count : 0,
-		   atomic_read(&trace_collisions), valid);
-	if (valid) {
-		seq_printf(file,
-			   "cpu: %lu\n"
-			   "break_addr: 0x%08lx\n"
-			   "epc: 0x%08lx\n"
-			   "cause: 0x%08lx\n"
-			   "status: 0x%08lx\n"
-			   "trap_status: 0x%08lx\n"
-			   "trap_irqs_masked: %u\n"
-			   "a0: 0x%08lx\n"
-			   "a1: 0x%08lx\n"
-			   "a2: 0x%08lx\n"
-			   "a3: 0x%08lx\n"
-			   "sp: 0x%08lx\n"
-			   "ra: 0x%08lx\n"
-			   "restore_error: %d\n",
-			   trace_record.cpu, trace_record.break_addr,
-			   trace_record.epc, trace_record.cause,
-			   trace_record.status, trace_record.trap_status,
-			   !!((trace_record.trap_status & ST0_EXL) ||
-			      !(trace_record.trap_status & ST0_IE)),
-			   trace_record.a0,
-			   trace_record.a1, trace_record.a2,
-			   trace_record.a3, trace_record.sp,
-			   trace_record.ra, trace_record.restore_error);
-	}
+		   trace_count, trace_limit, total,
+		   (unsigned long)(total > TRACE_RING_CAPACITY ?
+			TRACE_RING_CAPACITY : total),
+		   atomic_read(&trace_collisions), total > 0);
+	seq_printf(file,
+		   "trace_deref_reg: %d\n"
+		   "trace_deref_offset: %d\n"
+		   "trace_deref_size: %lu\n"
+		   "restore_error: %d\n",
+		   trace_deref_reg, trace_deref_offset, trace_deref_size,
+		   trace_restore_error);
+	if (total <= 0)
+		return 0;
+	first = total > TRACE_RING_CAPACITY ?
+		(unsigned long)total - TRACE_RING_CAPACITY : 0;
+	for (sequence = first; sequence < (unsigned long)total; sequence++)
+		if (trace_snapshot(sequence, &snapshot))
+			trace_print_record(file, &snapshot);
 	return 0;
 }
 
@@ -262,24 +352,82 @@ int trace_is_registered(unsigned long addr)
 	       atomic_read(&trace_state) != TRACE_DISABLED;
 }
 
-static void trace_capture(struct pt_regs *regs, unsigned long addr)
+static int trace_reserve_hit(unsigned long *sequence)
 {
-	trace_record.hit_count = 1;
-	trace_record.cpu = smp_processor_id();
-	trace_record.break_addr = addr;
-	trace_record.epc = regs->cp0_epc;
-	trace_record.cause = regs->cp0_cause;
-	trace_record.status = regs->cp0_status;
-	trace_record.trap_status = read_c0_status();
-	trace_record.a0 = regs->regs[4];
-	trace_record.a1 = regs->regs[5];
-	trace_record.a2 = regs->regs[6];
-	trace_record.a3 = regs->regs[7];
-	trace_record.sp = regs->regs[29];
-	trace_record.ra = regs->regs[31];
-	trace_record.restore_error = 0;
+	int observed = atomic_read(&trace_hit_count);
+
+	for (;;) {
+		if (trace_limit && (unsigned long)observed >= trace_limit)
+			return 0;
+		if (atomic_cmpxchg(&trace_hit_count, observed, observed + 1) ==
+		    observed) {
+			*sequence = (unsigned long)observed;
+			return 1;
+		}
+		observed = atomic_read(&trace_hit_count);
+	}
+}
+
+static void trace_capture_deref(struct trace_record *record,
+				struct pt_regs *regs)
+{
+	unsigned long address;
+	unsigned long offset;
+	unsigned long i;
+	unsigned char byte;
+	int ret;
+
+	if (!trace_deref_size)
+		return;
+	address = regs->regs[trace_deref_reg];
+	offset = trace_deref_offset;
+	record->deref_addr = address + offset;
+	record->deref_size = trace_deref_size;
+	memset(record->deref_data, 0, trace_deref_size);
+	for (i = 0; i < trace_deref_size; i++) {
+		ret = probe_kernel_read(&byte,
+					(void *)(record->deref_addr + i), 1);
+		if (ret) {
+			record->deref_error = ret;
+			break;
+		}
+		record->deref_data[i] = byte;
+		record->deref_captured++;
+	}
+}
+
+static int trace_capture(struct pt_regs *regs, unsigned long addr,
+			 unsigned long sequence)
+{
+	struct trace_record *record;
+	unsigned long flags;
+	unsigned long trap_status = read_c0_status();
+
+	record = &trace_ring[sequence % TRACE_RING_CAPACITY];
+	spin_lock_irqsave(&trace_ring_lock, flags);
+	WRITE_ONCE(record->sequence, 0);
+	record->cpu = smp_processor_id();
+	record->break_addr = addr;
+	record->epc = regs->cp0_epc;
+	record->cause = regs->cp0_cause;
+	record->status = regs->cp0_status;
+	record->trap_status = trap_status;
+	record->a0 = regs->regs[4];
+	record->a1 = regs->regs[5];
+	record->a2 = regs->regs[6];
+	record->a3 = regs->regs[7];
+	record->sp = regs->regs[29];
+	record->ra = regs->regs[31];
+	record->timestamp = jiffies;
+	record->deref_addr = 0;
+	record->deref_size = 0;
+	record->deref_captured = 0;
+	record->deref_error = 0;
+	trace_capture_deref(record, regs);
 	smp_wmb();
-	WRITE_ONCE(trace_record.valid, 1);
+	WRITE_ONCE(record->sequence, sequence + 1);
+	spin_unlock_irqrestore(&trace_ring_lock, flags);
+	return 1;
 }
 
 /*
@@ -291,7 +439,8 @@ static void trace_capture(struct pt_regs *regs, unsigned long addr)
  */
 int trace_handle_break(struct pt_regs *regs, unsigned long addr)
 {
-	int state;
+	int state, captured;
+	unsigned long sequence;
 
 	if (!trace_addr || addr != trace_addr)
 		return 0;
@@ -300,11 +449,30 @@ int trace_handle_break(struct pt_regs *regs, unsigned long addr)
 		state = atomic_read(&trace_state);
 		switch (state) {
 		case TRACE_ARMED:
+			if (trace_limit != 1) {
+				captured = trace_reserve_hit(&sequence);
+				if (captured)
+					trace_capture(regs, addr, sequence);
+				if (trace_limit &&
+				    (unsigned long)atomic_read(&trace_hit_count) >=
+				    trace_limit)
+					atomic_cmpxchg(&trace_state, TRACE_ARMED,
+						       TRACE_DISARMING);
+				trace_redirect(regs);
+				return 1;
+			}
 			if (atomic_cmpxchg(&trace_state, TRACE_ARMED,
 					   TRACE_CLAIMED) != TRACE_ARMED)
 				continue;
-			trace_capture(regs, addr);
+			captured = trace_reserve_hit(&sequence);
+			if (captured)
+				trace_capture(regs, addr, sequence);
 			trace_redirect(regs);
+			if (trace_limit &&
+			    (unsigned long)atomic_read(&trace_hit_count) >= trace_limit)
+				atomic_set(&trace_state, TRACE_DISARMING);
+			else
+				atomic_set(&trace_state, TRACE_ARMED);
 			return 1;
 
 		case TRACE_INSTALLING:
@@ -334,11 +502,14 @@ int trace_init(void)
 	u32 saved;
 	int ret;
 
-	memset(&trace_record, 0, sizeof(trace_record));
+	memset(trace_ring, 0, sizeof(trace_ring));
 	trace_saved_insn = 0;
 	trace_branch = 0;
 	trace_restore_thread = NULL;
+	trace_limit = 0;
+	trace_restore_error = 0;
 	atomic_set(&trace_collisions, 0);
+	atomic_set(&trace_hit_count, 0);
 	atomic_set(&trace_state, TRACE_DISABLED);
 
 	trace_proc = proc_create("kgdbstub_trace", 0444, NULL,
@@ -355,9 +526,24 @@ int trace_init(void)
 			(unsigned long)kgdbstub_trace_test_branch;
 	}
 
-	if (!trace_addr && !trace_once)
+	if (trace_count < -1 || trace_count > TRACE_RING_CAPACITY) {
+		ret = -EINVAL;
+		goto out_proc;
+	}
+	if (trace_count >= 0 && trace_once) {
+		ret = -EINVAL;
+		goto out_proc;
+	}
+	if (!trace_addr && !trace_once && trace_count < 0)
 		return 0;
-	if (!trace_addr || trace_once != 1) {
+	if (!trace_addr || (trace_count < 0 && trace_once != 1)) {
+		ret = -EINVAL;
+		goto out_proc;
+	}
+	trace_limit = trace_count >= 0 ? (unsigned long)trace_count : 1;
+	if (trace_deref_reg < -1 || trace_deref_reg >= NUM_GPR ||
+	    trace_deref_size > TRACE_DEREF_MAX ||
+	    (trace_deref_size && trace_deref_reg < 0)) {
 		ret = -EINVAL;
 		goto out_proc;
 	}
@@ -397,8 +583,8 @@ int trace_init(void)
 	smp_wmb();
 	atomic_set(&trace_state, TRACE_ARMED);
 	printk(KERN_INFO
-	       "kgdbstub: one-shot trace armed addr=%08lx insn=%08x\n",
-	       trace_addr, saved);
+	       "kgdbstub: trace armed addr=%08lx insn=%08x count=%lu\n",
+	       trace_addr, saved, trace_limit);
 	return 0;
 
 out_thread:
@@ -429,15 +615,7 @@ void trace_cleanup(void)
 			if (atomic_cmpxchg(&trace_state, TRACE_ARMED,
 					   TRACE_DISARMING) != TRACE_ARMED)
 				continue;
-			ret = insn_write(trace_addr, (u32)trace_saved_insn);
-			if (ret) {
-				trace_record.restore_error = ret;
-				atomic_set(&trace_state, TRACE_FAILED);
-			} else {
-				smp_wmb();
-				atomic_set(&trace_state, TRACE_COMPLETE);
-			}
-			break;
+			continue;
 		}
 		if (state == TRACE_CLAIMED || state == TRACE_RESTORING ||
 		    state == TRACE_INSTALLING ||

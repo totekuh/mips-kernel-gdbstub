@@ -16,7 +16,7 @@ typedef unsigned long size_t;
 
 static unsigned char module_image[512 * 1024];
 static char command_line[512];
-static char status_report[2048];
+static char status_report[4096];
 
 struct timespec {
 	long seconds;
@@ -62,13 +62,29 @@ static int text_contains(const char *text, const char *needle)
 	return 0;
 }
 
+static void write_text(long descriptor, const char *text)
+{
+	size_t length = text_length(text);
+	size_t offset = 0;
+
+	while (offset < length) {
+		size_t chunk = length - offset;
+
+		if (chunk > 900)
+			chunk = 900;
+		if (syscall3(SYS_WRITE, descriptor, (long)(text + offset), chunk) < 0)
+			break;
+		offset += chunk;
+	}
+}
+
 static void say(const char *text)
 {
 	long descriptor;
 
 	descriptor = syscall3(SYS_OPEN, (long)"/dev/kmsg", O_WRONLY | O_NONBLOCK, 0);
 	if (descriptor >= 0) {
-		syscall3(SYS_WRITE, descriptor, (long)text, text_length(text));
+		write_text(descriptor, text);
 		syscall3(SYS_CLOSE, descriptor, 0, 0);
 		return;
 	}
@@ -76,7 +92,7 @@ static void say(const char *text)
 	if (descriptor < 0)
 		descriptor = syscall3(SYS_OPEN, (long)"/dev/console", O_WRONLY, 0);
 	if (descriptor >= 0) {
-		syscall3(SYS_WRITE, descriptor, (long)text, text_length(text));
+		write_text(descriptor, text);
 		syscall3(SYS_CLOSE, descriptor, 0, 0);
 		return;
 	}
@@ -159,6 +175,9 @@ void _start(void)
 		"port=4447 selftest=1 trace_once=1 trace_selftest=1";
 	static const char branch_parameters[] =
 		"port=4447 selftest=1 trace_once=1 trace_selftest=2";
+	static const char multishot_parameters[] =
+		"port=4447 selftest=1 trace_count=4 trace_selftest=1 "
+		"trace_deref_reg=29 trace_deref_size=4";
 	static const char timeout_parameters[] =
 		"port=4447 selftest=1 stop_timeout_ms=300";
 	const char *parameters = normal_parameters;
@@ -177,6 +196,9 @@ void _start(void)
 	} else if (text_contains(command_line, "kgdbstub.trace_test=branch")) {
 		trace_mode = 2;
 		parameters = branch_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=multishot")) {
+		trace_mode = 5;
+		parameters = multishot_parameters;
 	} else if (text_contains(command_line, "kgdbstub.trace_test=nohit")) {
 		trace_mode = 3;
 		parameters = ordinary_parameters;
@@ -230,7 +252,7 @@ void _start(void)
 		}
 		delay(0, 100000000);
 	}
-	while (trace_mode == 1 || trace_mode == 2) {
+	while (trace_mode == 1 || trace_mode == 2 || trace_mode == 5) {
 		if (read_status_report("/proc/kgdbstub_trace") &&
 		    text_contains(status_report, "state: complete")) {
 			/* Let the RSP server publish its disconnect printk first. */

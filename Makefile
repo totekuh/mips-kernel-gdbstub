@@ -107,7 +107,7 @@ qemu-test: qemu-image
 		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
 		--endian "$(TARGET_ENDIAN)" \
 		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)"
-	@for trace_test in ordinary branch nohit timeout; do \
+	@for trace_test in ordinary branch multishot nohit timeout; do \
 		$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
 			--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
 			--endian "$(TARGET_ENDIAN)" \
