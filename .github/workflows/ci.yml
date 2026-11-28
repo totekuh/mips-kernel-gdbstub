@@ -1,0 +1,59 @@
+name: mips-kernel-gdbstub CI
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install coverage
+
+      - name: Run unit tests with coverage
+        run: |
+          python -m coverage run --source=tools -m unittest discover tests/ -p 'test_*.py' -v
+          python -m coverage report --fail-under=80
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - tplink-c20-v6
+          - asus-rt-ax53u
+          - fritzbox-7590
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build module
+        run: make TARGET=${{ matrix.target }}
+
+      - name: Verify artifact
+        run: make verify TARGET=${{ matrix.target }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kgdbstub-${{ matrix.target }}
+          path: output/${{ matrix.target }}/
