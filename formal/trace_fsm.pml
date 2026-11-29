@@ -34,7 +34,6 @@ bool cleanup_requested = false;
 int collisions = 0;
 
 /* Per-CPU tracking */
-bool cpu_spinning[N_CPUS];
 bool cpu_redirected[N_CPUS];
 
 /*
@@ -126,7 +125,6 @@ proctype cpu_trap(int id)
     int state;
     int observed;
 
-    cpu_spinning[id] = false;
     cpu_redirected[id] = false;
 
     /* for(;;) switch on trace_state */
@@ -168,16 +166,10 @@ proctype cpu_trap(int id)
             break
 
         :: state == INSTALLING || state == DISARMING ->
-            /* SPIN: cpu_relax(); continue */
-            cpu_spinning[id] = true;
-#if UP
-            /* On UP, this is a deadlock:
-             * the restore kthread cannot run while we spin here
-             * with IRQs masked in the trap handler */
-            assert(state != DISARMING);
-#endif
-            skip;
-            cpu_spinning[id] = false
+            /* Redirect through trampoline (collision) */
+            collisions++;
+            cpu_redirected[id] = true;
+            break
 
         :: state == CLAIMED || state == RESTORING || state == COMPLETE ->
 redirect_collision:
@@ -252,7 +244,6 @@ init
         i = 0;
         do
         :: i < N_CPUS ->
-            cpu_spinning[i] = false;
             cpu_redirected[i] = false;
             i++
         :: i >= N_CPUS -> break

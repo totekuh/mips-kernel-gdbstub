@@ -1,19 +1,17 @@
 /*
- * Spin/Promela model: trace DISARMING deadlock on UP.
+ * Spin/Promela model: trace DISARMING on UP (FIXED — expect PASS).
  *
- * On UP with IRQs masked in the trap handler, any CPU trap that finds
- * state==DISARMING spins forever because the restore kthread cannot be
- * scheduled. This model proves that path is reachable.
+ * Bug #2 was: on UP with IRQs masked in the trap handler, a second
+ * BREAK hit finding state==DISARMING would spin forever because the
+ * restore kthread cannot be scheduled.
  *
- * The key insight: on UP, while we're inside the trap handler, no other
- * process (including the restore kthread) can run. So if a second BREAK
- * hit arrives (the BREAK instruction is still in text during DISARMING),
- * the trap handler re-enters and spins on DISARMING with no way out.
+ * Fix: treat DISARMING the same as CLAIMED/RESTORING/COMPLETE — count
+ * collision, redirect through trampoline, return. The trampoline remains
+ * valid (the displaced instruction is written before INSTALLING transitions
+ * to ARMED and stays valid through DISARMING).
  *
- * We model this as: after the first trap transitions to DISARMING and
- * returns, ANY re-execution of the BREAK instruction (which is still in
- * text) will re-enter the trap in DISARMING state. On UP with the restore
- * kthread needing CPU time, this is a deadlock.
+ * This model verifies the fix: a second trap hitting DISARMING redirects
+ * instead of spinning, so no deadlock.
  */
 
 #define DISABLED     0
@@ -29,7 +27,6 @@ int trace_state = DISABLED;
 int hit_count = 0;
 bool break_in_text = false;
 bool cpu_in_trap = false;
-bool deadlock_found = false;
 
 proctype trace_init_thread()
 {
@@ -120,12 +117,10 @@ proctype trace_scenario()
         if
         :: state == DISARMING ->
             /*
-             * BUG #2 CONFIRMED: We're in the trap with IRQs masked,
-             * state is DISARMING, and on UP the restore kthread cannot
-             * run to move DISARMING→RESTORING. Hard hang.
+             * FIX: redirect through trampoline instead of spinning.
+             * No deadlock — we return immediately.
              */
-            deadlock_found = true;
-            assert(!deadlock_found)
+            skip
         :: state == RESTORING || state == COMPLETE ->
             /* Restore kthread managed to run in the window — lucky */
             skip

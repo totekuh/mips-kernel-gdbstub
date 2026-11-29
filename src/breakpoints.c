@@ -731,19 +731,54 @@ int hwwp_hit_type(void)
 	return type ? type : fallback;
 }
 
-void hwwp_disable_all(void)
+#if KGDBSTUB_TARGET_SMP
+static void hwwp_disable_local(void *data)
 {
-	unsigned long flags;
 	int i;
-
-	spin_lock_irqsave(&bp_lock, flags);
 	for (i = 0; i < 4; i++)
 		write_watchlo(i, 0);
-	spin_unlock_irqrestore(&bp_lock, flags);
+}
+
+static void hwwp_rearm_local(void *data)
+{
+	struct hw_watchpoint *slots = data;
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		write_watchlo(i, 0);
+		if (slots[i].active) {
+			write_watchlo(i, (slots[i].addr & ~7UL) |
+					      (slots[i].type & 3));
+			write_watchhi(i, 0x40000007);
+		} else {
+			write_watchhi(i, 0x40000007);
+		}
+	}
+}
+#endif
+
+void hwwp_disable_all(void)
+{
+#if KGDBSTUB_TARGET_SMP
+	on_each_cpu(hwwp_disable_local, NULL, 1);
+#else
+	int i;
+	for (i = 0; i < 4; i++)
+		write_watchlo(i, 0);
+#endif
 }
 
 void hwwp_rearm_all(void)
 {
+#if KGDBSTUB_TARGET_SMP
+	struct hw_watchpoint slots[4];
+	unsigned long flags;
+
+	spin_lock_irqsave(&bp_lock, flags);
+	memcpy(slots, hwwp_table, sizeof(slots));
+	spin_unlock_irqrestore(&bp_lock, flags);
+	on_each_cpu(hwwp_rearm_local, slots, 1);
+#else
 	unsigned long flags;
 	int i;
 
@@ -759,6 +794,7 @@ void hwwp_rearm_all(void)
 		}
 	}
 	spin_unlock_irqrestore(&bp_lock, flags);
+#endif
 }
 
 void hwwp_clear_all(void)

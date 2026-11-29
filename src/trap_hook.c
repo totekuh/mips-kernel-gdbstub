@@ -5,6 +5,7 @@
 #include <linux/hardirq.h>
 #include <linux/uaccess.h>
 #include <linux/smp.h>
+#include <linux/jiffies.h>
 #include <linux/version.h>
 #include <asm/ptrace.h>
 #include <asm/mipsregs.h>
@@ -178,6 +179,11 @@ unsigned long compute_next_pc(unsigned long addr, unsigned long *regs)
 	case 0x07: /* BGTZ */
 	case 0x17: /* BGTZL */
 		return (s32)regs[rs] > 0 ? target : addr + 8;
+	case 0x11: /* COP1 */
+	case 0x12: /* COP2 */
+		if (rs == 0x08)
+			return 0;
+		break;
 	}
 
 	return addr + 4;
@@ -200,6 +206,8 @@ static int emulate_control_step(unsigned long pc, int report, int rearm_watch)
 	funct = insn & 0x3f;
 	if (op == 0 && (funct == 0x08 || funct == 0x09)) {
 		target = kgdb.regs[rs];
+		if (!target || (target & 3))
+			return 0;
 		if (funct == 0x09) {
 			rd = (insn >> 11) & 0x1f;
 			if (rd)
@@ -208,13 +216,13 @@ static int emulate_control_step(unsigned long pc, int report, int rearm_watch)
 	} else if (op == 0x02 || op == 0x03) {
 		target = ((pc + 4) & 0xf0000000UL) |
 			 ((insn & 0x03ffffff) << 2);
+		if (!target || (target & 3))
+			return 0;
 		if (op == 0x03)
 			kgdb.regs[31] = pc + 8;
 	} else {
 		return 0;
 	}
-	if (!target || (target & 3))
-		return 0;
 
 	if (!report) {
 		if (kgdb.stopped)
@@ -436,7 +444,7 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 			kgdb.stop_kind = KGDB_STOP_NONE;
 		}
 		if (kgdb.stop_kind == KGDB_STOP_WATCH && !kgdb.step_active)
-			hwwp_rearm_all();
+			kgdb.stop_kind = KGDB_STOP_NONE;
 		if (!kgdb.step_active)
 			bp_resume_all();
 		trap_release();
@@ -468,7 +476,32 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 		/* Watchpoint fan-out needs explicit cleanup; keep its old policy. */
 		timeout = kgdb.stop_kind == KGDB_STOP_WATCH ? 0 :
 			stop_timeout_ticks();
-		if (!timeout) {
+		if (in_atomic()) {
+			/*
+			 * Bug #6 fix: allow_atomic=1 lets traps reach
+			 * the park path from atomic context.  schedule()
+			 * would BUG here, so bounded spin-wait instead.
+			 */
+			unsigned long spin_deadline = jiffies +
+				(timeout ? timeout : HZ);
+			while (!try_wait_for_completion(&kgdb.resume_event)) {
+				if (time_after(jiffies, spin_deadline)) {
+					ret = atomic_cmpxchg(
+						&kgdb.resume_owner,
+						KGDB_RESUME_WAITING,
+						KGDB_RESUME_TIMEOUT);
+					if (ret == KGDB_RESUME_WAITING) {
+						timed_out = 1;
+						break;
+					}
+					if (ret == KGDB_RESUME_GDB) {
+						spin_deadline = jiffies + HZ;
+						continue;
+					}
+				}
+				cpu_relax();
+			}
+		} else if (!timeout) {
 			wait_for_completion(&kgdb.resume_event);
 		} else if (!wait_for_completion_timeout(&kgdb.resume_event,
 							 timeout)) {

@@ -69,6 +69,11 @@ unsigned long compute_next_pc(unsigned long addr, unsigned long *regs)
     case 0x07: /* BGTZ */
     case 0x17: /* BGTZL */
         return (s32)regs[rs] > 0 ? target : addr + 8;
+    case 0x11: /* COP1 */
+    case 0x12: /* COP2 */
+        if (rs == 0x08)
+            return 0;
+        break;
     }
 
     return addr + 4;
@@ -88,11 +93,9 @@ void harness(void)
     /* Property 2: JR/JALR with misaligned register returns misaligned
        (this is a known gap -- the caller validates) */
 
-    /* Property 3: COP1 BC1T (concrete instruction) must not return addr+4.
-       BC1T with offset 0: 0x45010000 (op=0x11, rs=0x08, rt=0x01, offset=0).
-       compute_next_pc doesn't handle COP1, so it returns addr+4. */
+    /* Property 3: COP1 BC1T now returns 0 (error), not addr+4. */
     symbolic_insn = 0x45010000U;
     unsigned long cop1_next = compute_next_pc(addr, regs);
-    __CPROVER_assert(cop1_next != addr + 4,
-        "COP1 BC1T must not default to addr+4");
+    __CPROVER_assert(cop1_next == 0,
+        "COP1 BC1T returns error (0) after fix");
 }

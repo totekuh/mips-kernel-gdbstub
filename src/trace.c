@@ -478,9 +478,10 @@ int trace_handle_break(struct pt_regs *regs, unsigned long addr)
 
 		case TRACE_INSTALLING:
 		case TRACE_DISARMING:
-			/* The owner is changing the instruction word on another CPU. */
-			cpu_relax();
-			continue;
+			atomic_inc(&trace_collisions);
+			smp_rmb();
+			trace_redirect(regs);
+			return 1;
 
 		case TRACE_CLAIMED:
 		case TRACE_RESTORING:

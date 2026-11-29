@@ -65,8 +65,9 @@ proctype cpu_load_watched()
          */
         if
         :: trace_at_next_pc ->
-            /* setup_step returned -EBUSY; error branch rearms the watch. */
-            watch_armed = true
+            /* setup_step returned -EBUSY. FIXED: do NOT rearm.
+             * Let the load complete so the CPU makes forward progress. */
+            watch_armed = false
         :: !trace_at_next_pc ->
             /*
              * Trace was removed between iterations (not in this scenario).

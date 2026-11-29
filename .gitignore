@@ -13,3 +13,6 @@ __pycache__/
 *.swo
 *~
 .coverage
+/formal/pan.*
+/formal/*.trail
+/pan.*

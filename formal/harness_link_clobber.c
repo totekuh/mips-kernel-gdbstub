@@ -76,21 +76,23 @@ static int emulate_control_step(unsigned long pc, int report, int rearm_watch)
     funct = insn & 0x3f;
     if (op == 0 && (funct == 0x08 || funct == 0x09)) {
         target = kgdb.regs[rs];
+        if (!target || (target & 3))
+            return 0;
         if (funct == 0x09) {
             rd = (insn >> 11) & 0x1f;
             if (rd)
-                kgdb.regs[rd] = pc + 8;  /* BUG: writes before validation */
+                kgdb.regs[rd] = pc + 8;  /* FIXED: validated first */
         }
     } else if (op == 0x02 || op == 0x03) {
         target = ((pc + 4) & 0xf0000000UL) |
                  ((insn & 0x03ffffff) << 2);
+        if (!target || (target & 3))
+            return 0;
         if (op == 0x03)
-            kgdb.regs[31] = pc + 8;  /* BUG: writes before validation */
+            kgdb.regs[31] = pc + 8;  /* FIXED: validated first */
     } else {
         return 0;
     }
-    if (!target || (target & 3))
-        return 0;
 
     if (!report) {
         if (kgdb.stopped)

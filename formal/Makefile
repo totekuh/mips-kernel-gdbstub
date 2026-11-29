@@ -27,36 +27,32 @@ trace_fsm:
 	@rm -f pan.* pan_trace
 
 trace_fsm_up:
-	@echo "=== Spin: trace DISARMING deadlock on UP (expect FAIL — bug #2) ==="
+	@echo "=== Spin: trace DISARMING on UP (FIXED — expect PASS) ==="
 	spin -a trace_fsm_up.pml
 	gcc -DMEMLIM=4096 -DSAFETY -O2 -w -o pan_up pan.c
-	./pan_up -m10000000 2>&1 | tee /dev/stderr | grep -q 'assertion violated'
-	@echo "CONFIRMED: UP DISARMING deadlock is reachable (bug #2)"
-	@rm -f pan.* pan_up *.trail
+	./pan_up -m10000000
+	@rm -f pan.* pan_up
 
 watch_livelock:
-	@echo "=== Spin: watch auto-continue livelock (expect FAIL — bug #5) ==="
+	@echo "=== Spin: watch auto-continue livelock (FIXED — expect PASS) ==="
 	spin -a watch_livelock.pml
 	gcc -DMEMLIM=4096 -DSAFETY -O2 -w -o pan_wl pan.c
-	./pan_wl -m10000000 2>&1 | tee /dev/stderr | grep -q 'assertion violated'
-	@echo "CONFIRMED: watch livelock is reachable (bug #5)"
-	@rm -f pan.* pan_wl *.trail
+	./pan_wl -m10000000
+	@rm -f pan.* pan_wl
 
 atomic_deadlock:
-	@echo "=== Spin: allow_atomic deadlock (expect FAIL — bug #6) ==="
+	@echo "=== Spin: allow_atomic deadlock (FIXED — expect PASS) ==="
 	spin -a atomic_deadlock.pml
 	gcc -DMEMLIM=4096 -DSAFETY -O2 -w -o pan_ad pan.c
-	./pan_ad -m10000000 2>&1 | tee /dev/stderr | grep -q 'assertion violated'
-	@echo "CONFIRMED: allow_atomic deadlock is reachable (bug #6)"
-	@rm -f pan.* pan_ad *.trail
+	./pan_ad -m10000000
+	@rm -f pan.* pan_ad
 
 hwwp_smp:
-	@echo "=== Spin: hwwp local-CPU-only on SMP (expect FAIL) ==="
+	@echo "=== Spin: hwwp SMP disable/rearm (FIXED — expect PASS) ==="
 	spin -a hwwp_smp.pml
 	gcc -DMEMLIM=4096 -DSAFETY -O2 -w -o pan_hwwp pan.c
-	./pan_hwwp -m10000000 2>&1 | tee /dev/stderr | grep -q 'assertion violated'
-	@echo "CONFIRMED: hwwp disable/rearm is local-CPU-only (SMP bug)"
-	@rm -f pan.* pan_hwwp *.trail
+	./pan_hwwp -m10000000
+	@rm -f pan.* pan_hwwp
 
 break_at_unload:
 	@echo "=== Spin: BREAK survives module unload (expect FAIL) ==="
@@ -92,11 +88,10 @@ parse_hex:
 		--function harness
 
 next_pc:
-	@echo "=== CBMC: compute_next_pc (expect FAIL — COP1/COP2 gap) ==="
+	@echo "=== CBMC: compute_next_pc (FIXED — expect PASS) ==="
 	cbmc harness_next_pc.c \
 		-I . --object-bits 8 --unwind 4 --unwinding-assertions \
-		--function harness 2>&1 | tee /dev/stderr | grep -q 'VERIFICATION FAILED'
-	@echo "CONFIRMED: COP1/COP2 branch decoder gap exists"
+		--function harness
 
 bp_table:
 	@echo "=== CBMC: bp_set/bp_remove (expect PASS) ==="
@@ -112,11 +107,10 @@ k0_clobber:
 	@echo "CONFIRMED: k0 clobbered by interrupt in trampoline (bug #3)"
 
 link_clobber:
-	@echo "=== CBMC: emulate_control_step link clobber (expect FAIL) ==="
+	@echo "=== CBMC: emulate_control_step link clobber (FIXED — expect PASS) ==="
 	cbmc harness_link_clobber.c \
 		-I . --object-bits 10 --unwind 40 --unwinding-assertions \
-		--function harness 2>&1 | tee /dev/stderr | grep -q 'VERIFICATION FAILED'
-	@echo "CONFIRMED: link register clobbered before validation"
+		--function harness
 
 clean:
 	rm -f pan.* pan_trap pan_trace pan_up pan_wl pan_ad pan_hwwp pan_bu pan_seq *.trail
