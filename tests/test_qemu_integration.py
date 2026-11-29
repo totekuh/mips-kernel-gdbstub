@@ -87,6 +87,11 @@ class QemuIntegrationTests(unittest.TestCase):
     def test_kernel_failure_does_not_match_loops(self) -> None:
         self.assertIsNone(KERNEL_FAILURE_RE.search(b"loops detected in scheduler"))
 
+    def test_kernel_failure_does_not_match_rcu_config(self) -> None:
+        self.assertIsNone(KERNEL_FAILURE_RE.search(
+            b"RCU-based detection of stalled CPUs is disabled."
+        ))
+
     def test_kernel_failure_matches_mips_signatures(self) -> None:
         for signature in (
             b"Kernel bug detected[#1]:",

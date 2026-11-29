@@ -52,7 +52,7 @@ TIMEOUT_REPORT_RE = re.compile(
 KERNEL_FAILURE_RE = re.compile(
     rb"(?:Kernel panic|BUG:|WARNING:|\bOops\b|Unable to handle kernel|"
     rb"Kernel bug detected|Call Trace:|"
-    rb"---\[ end trace|cut here|soft lockup|hard LOCKUP|rcu[^\n]*stall|"
+    rb"---\[ end trace|cut here|soft lockup|hard LOCKUP|rcu[^\n]*detected stall|"
     rb"hung task|blocked for more than|kgdbstub: failed|target did not resume)",
     re.IGNORECASE,
 )
