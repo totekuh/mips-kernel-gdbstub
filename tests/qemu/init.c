@@ -116,10 +116,17 @@ static long mount_proc(void)
 	register long a2 __asm__("$6") = (long)"proc";
 	register long a3 __asm__("$7") = 0;
 
-	/* O32 passes mount's fifth argument in the caller argument area. */
+	/*
+	 * O32 passes mount's fifth argument (flags) on the stack at 16($sp).
+	 * Allocate our own 32-byte frame so the write lands inside it, then
+	 * tear it down after the syscall.  Without this, the sw lands outside
+	 * the compiler-generated frame.
+	 */
 	__asm__ __volatile__(
+		"addiu $sp, $sp, -32\n"
 		"sw $0, 16($sp)\n"
-		"syscall"
+		"syscall\n"
+		"addiu $sp, $sp, 32"
 		: "+r" (v0), "+r" (a3)
 		: "r" (a0), "r" (a1), "r" (a2)
 		: "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15",

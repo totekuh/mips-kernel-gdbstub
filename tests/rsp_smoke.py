@@ -126,6 +126,83 @@ def main() -> None:
             expect(rsp.send(packet), "E01", f"reject {packet}")
         expect(rsp.send("qDefinitelyNotAThing"), "", "unknown query")
 
+        # --- Register read edge cases ---
+        expect(rsp.send("p100"), "E01", "read reg out of range (0x100=256)")
+        expect(rsp.send("p0garbage"), "E01", "read reg trailing garbage")
+        fpu_reply = rsp.send("p26")
+        if len(fpu_reply) != 8:
+            raise AssertionError(
+                f"FPU reg p26 (regno 38) reply is not 8 hex chars: {fpu_reply!r}"
+            )
+        expect(fpu_reply, "00000000", "FPU reg p26 reads as zero")
+
+        # --- Register write edge cases ---
+        expect(rsp.send("P26=00000000"), "OK", "FPU write (soft-float no-op)")
+        expect(rsp.send("P48=00000000"), "E01", "write reg out of range (0x48=72)")
+        bad_g = "0" * (72 * 8 - 2) + "zz"
+        expect(rsp.send(f"G{bad_g}"), "E01", "G payload bad hex")
+
+        # --- Memory edge cases ---
+        expect(rsp.send("m80000000"), "E01", "read mem missing comma")
+        expect(rsp.send("M0,4:deadbeef"), "E01", "write mem user-space addr")
+        expect(rsp.send("M80000000,4:dead"), "E01", "write mem length mismatch")
+
+        # --- Bad checksum with non-hex bytes ---
+        rsp.sock.sendall(b"$g#zz")
+        nak = rsp._byte()
+        if nak != b"-":
+            raise AssertionError(
+                f"non-hex checksum expected NAK '-', got {nak!r}"
+            )
+
+        # --- 3 consecutive NAKs cause disconnect ---
+        # rsp_send retries 3 times; if all get NAK the stub returns -EIO.
+        # We cannot easily test from the client side since the disconnect
+        # happens on the stub's outbound path, not on receive.  Skip.
+
+        expect(
+            rsp.send(f"Z0,{args.read_address},4"), "OK", "breakpoint set"
+        )
+        expect(
+            rsp.send(f"Z0,{args.read_address},4"),
+            "OK",
+            "duplicate breakpoint is no-op",
+        )
+        expect(
+            rsp.send(f"z0,{args.read_address},4"), "OK", "breakpoint remove"
+        )
+        expect(rsp.send("z0,80100000,4"), "OK", "remove unknown bp forgiven")
+        expect(
+            rsp.send(f"Z1,{args.read_address},4"),
+            "OK",
+            "Z1 hw breakpoint uses bp_set",
+        )
+        expect(
+            rsp.send(f"z1,{args.read_address},4"),
+            "OK",
+            "z1 hw breakpoint cleanup",
+        )
+        expect(rsp.send("Z5,80000000,4"), "E01", "reject bad breakpoint type")
+        expect(rsp.send("Z080000000"), "E01", "reject breakpoint no commas")
+        expect(
+            rsp.send("Z0,80000000"), "E01", "reject breakpoint missing kind"
+        )
+        expect(
+            rsp.send("z2,80100000,4"),
+            "OK",
+            "remove unknown watchpoint forgiven",
+        )
+
+        expect(
+            rsp.send("qXfer:features:read:target.xml:10000,100"),
+            "l",
+            "feature offset past end",
+        )
+
+        expect(rsp.send("vFoo"), "", "unknown v-packet")
+        expect(rsp.send("!"), "", "extended mode unsupported")
+        expect(rsp.send("X"), "", "unknown command")
+
         if args.break_base:
             stop = rsp.send("?")
             if not stop.startswith("T02"):

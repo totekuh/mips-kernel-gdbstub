@@ -8,6 +8,7 @@ from qemu_integration import (
     SMP_SELFTEST_RE,
     TRACE_ARM_RE,
     TRACE_SELFTEST_RE,
+    _diagnose_load_failure,
     parse_timeout_report,
     parse_trace_report,
     validate_trace_report,
@@ -133,6 +134,198 @@ class QemuIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(fields["stop_kind"], "software_breakpoint")
         self.assertEqual(fields["cleanup_error"], "0")
+
+
+    # -- _diagnose_load_failure edge cases --
+
+    def test_diagnose_no_markers(self) -> None:
+        result = _diagnose_load_failure(b"some random boot log")
+        self.assertIn("last passed: none", result)
+
+    def test_diagnose_stops_at_target_validate(self) -> None:
+        result = _diagnose_load_failure(b"kgdbstub: target=TP-Link")
+        self.assertIn("last passed: target_validate", result)
+        self.assertIn("trap_hook_init", result)
+
+    def test_diagnose_stops_at_vectors_hooked(self) -> None:
+        data = b"kgdbstub: target=X\nkgdbstub: vectors hooked"
+        result = _diagnose_load_failure(data)
+        self.assertIn("last passed: trap_hook_init", result)
+        self.assertIn("trace_init", result)
+
+    def test_diagnose_stops_at_trace_armed(self) -> None:
+        data = (
+            b"kgdbstub: target=X\nkgdbstub: vectors hooked\n"
+            b"kgdbstub: trace armed addr=c001"
+        )
+        result = _diagnose_load_failure(data)
+        self.assertIn("last passed: trace_init", result)
+
+    def test_diagnose_all_stages_passed(self) -> None:
+        data = (
+            b"kgdbstub: target=X\nkgdbstub: vectors hooked\n"
+            b"kgdbstub: trace armed addr=c001\n"
+            b"kgdbstub: selftest point=c0010000 watch=c0020000 memory=c0030000\n"
+            b"kgdbstub: listening on TCP/4447\n"
+        )
+        result = _diagnose_load_failure(data)
+        self.assertIn("last passed: gdb_server_start", result)
+
+    # -- parse_trace_report edge cases --
+
+    def test_trace_report_missing_end_marker_raises(self) -> None:
+        with self.assertRaises(AssertionError) as ctx:
+            parse_trace_report(b"QEMU_KGDBSTUB_TRACE_BEGIN\nstate: armed\n")
+        self.assertIn("lacks a complete trace report", str(ctx.exception))
+
+    def test_trace_report_empty_body(self) -> None:
+        fields = parse_trace_report(
+            b"QEMU_KGDBSTUB_TRACE_BEGIN\n"
+            b"QEMU_KGDBSTUB_TRACE_END"
+        )
+        self.assertEqual(fields, {})
+
+    def test_trace_report_cr_lf_lines(self) -> None:
+        fields = parse_trace_report(
+            b"QEMU_KGDBSTUB_TRACE_BEGIN\r\n"
+            b"state: armed\r\nhit_count: 0\r\n"
+            b"QEMU_KGDBSTUB_TRACE_END"
+        )
+        self.assertEqual(fields["state"], "armed")
+        self.assertEqual(fields["hit_count"], "0")
+
+    def test_trace_report_hex_value(self) -> None:
+        fields = parse_trace_report(
+            b"QEMU_KGDBSTUB_TRACE_BEGIN\n"
+            b"saved_insn: 0x24820001\n"
+            b"QEMU_KGDBSTUB_TRACE_END"
+        )
+        self.assertEqual(fields["saved_insn"], "0x24820001")
+
+    # -- validate_trace_report failure paths --
+
+    def _make_valid_fields(self) -> dict[str, str]:
+        return {
+            "state": "complete",
+            "hit_count": "1",
+            "record_valid": "1",
+            "restore_error": "0",
+            "current_error": "0",
+            "trap_irqs_masked": "0",
+            "saved_insn": "0x24820001",
+            "current_insn": "0x24820001",
+            "trace_addr": "0xc0010000",
+            "break_addr": "0xc0010000",
+            "epc": "0xc0010000",
+            "cpu": "1",
+            "cause": "0x24",
+            "status": "0x1",
+            "trap_status": "0x1",
+            "a0": "0x0",
+            "a1": "0x0",
+            "a2": "0x0",
+            "a3": "0x0",
+            "sp": "0xc1000000",
+            "ra": "0xc0011000",
+            "collision_count": "1",
+        }
+
+    def test_validate_trace_bad_state(self) -> None:
+        fields = self._make_valid_fields()
+        fields["state"] = "armed"
+        with self.assertRaises(AssertionError) as ctx:
+            validate_trace_report(fields, 0)
+        self.assertIn("state", str(ctx.exception))
+
+    def test_validate_trace_bad_hit_count(self) -> None:
+        fields = self._make_valid_fields()
+        fields["hit_count"] = "0"
+        with self.assertRaises(AssertionError) as ctx:
+            validate_trace_report(fields, 0)
+        self.assertIn("hit_count", str(ctx.exception))
+
+    def test_validate_trace_mismatched_insn(self) -> None:
+        fields = self._make_valid_fields()
+        fields["current_insn"] = "0x0005000d"
+        with self.assertRaises(AssertionError) as ctx:
+            validate_trace_report(fields, 0)
+        self.assertIn("not restored", str(ctx.exception))
+
+    def test_validate_trace_break_addr_mismatch(self) -> None:
+        fields = self._make_valid_fields()
+        fields["break_addr"] = "0xc0020000"
+        with self.assertRaises(AssertionError) as ctx:
+            validate_trace_report(fields, 0)
+        self.assertIn("differs from trace address", str(ctx.exception))
+
+    def test_validate_trace_epc_mismatch(self) -> None:
+        fields = self._make_valid_fields()
+        fields["epc"] = "0xc0020000"
+        with self.assertRaises(AssertionError) as ctx:
+            validate_trace_report(fields, 0)
+        self.assertIn("original instruction EPC", str(ctx.exception))
+
+    def test_validate_trace_missing_register_field(self) -> None:
+        fields = self._make_valid_fields()
+        del fields["sp"]
+        with self.assertRaises(AssertionError) as ctx:
+            validate_trace_report(fields, 0)
+        self.assertIn("sp", str(ctx.exception))
+
+    def test_validate_trace_collision_count_too_low(self) -> None:
+        fields = self._make_valid_fields()
+        fields["collision_count"] = "0"
+        with self.assertRaises(AssertionError) as ctx:
+            validate_trace_report(fields, 3)
+        self.assertIn("collision count", str(ctx.exception))
+
+    def test_validate_trace_zero_collisions_ok(self) -> None:
+        fields = self._make_valid_fields()
+        fields["collision_count"] = "0"
+        validate_trace_report(fields, 0)
+
+    # -- parse_timeout_report edge cases --
+
+    def test_timeout_report_missing_end_raises(self) -> None:
+        with self.assertRaises(AssertionError) as ctx:
+            parse_timeout_report(b"QEMU_KGDBSTUB_TIMEOUT_BEGIN\nenabled: 1\n")
+        self.assertIn("lacks a complete timeout report", str(ctx.exception))
+
+    def test_timeout_report_empty_body(self) -> None:
+        fields = parse_timeout_report(
+            b"QEMU_KGDBSTUB_TIMEOUT_BEGIN\n"
+            b"QEMU_KGDBSTUB_TIMEOUT_END"
+        )
+        self.assertEqual(fields, {})
+
+    def test_timeout_report_whitespace_stripped(self) -> None:
+        fields = parse_timeout_report(
+            b"QEMU_KGDBSTUB_TIMEOUT_BEGIN\n"
+            b"enabled:   1  \ntimeout_ms:  300  \n"
+            b"QEMU_KGDBSTUB_TIMEOUT_END"
+        )
+        self.assertEqual(fields["enabled"], "1")
+        self.assertEqual(fields["timeout_ms"], "300")
+
+    # -- kernel failure regex edge cases --
+
+    def test_kernel_failure_matches_module_insertion_error(self) -> None:
+        self.assertIsNotNone(
+            KERNEL_FAILURE_RE.search(b"kgdbstub: module insertion error")
+        )
+
+    def test_kernel_failure_matches_hard_lockup(self) -> None:
+        self.assertIsNotNone(KERNEL_FAILURE_RE.search(b"hard LOCKUP on CPU#0"))
+
+    def test_kernel_failure_matches_end_trace(self) -> None:
+        self.assertIsNotNone(
+            KERNEL_FAILURE_RE.search(b"---[ end trace 0000000000000000 ]---")
+        )
+
+    def test_kernel_failure_does_not_match_hung_task_config(self) -> None:
+        self.assertIsNone(
+            KERNEL_FAILURE_RE.search(b"hung_task_timeout_secs = 120")
+        )
 
 
 if __name__ == "__main__":

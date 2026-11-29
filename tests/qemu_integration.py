@@ -407,6 +407,7 @@ if *(unsigned int *){memory} != 0xdeadbeef
 end
 break *{point}
 continue
+printf "QEMU_GDB_BP_HIT pc=%lx\\n", $pc
 info registers pc sp
 stepi
 info registers pc
@@ -439,6 +440,16 @@ quit
     for evidence in ("Breakpoint 1", "detached"):
         if evidence.lower() not in transcript.lower():
             raise RuntimeError(f"GDB transcript lacks {evidence!r}\n{transcript}")
+    bp_hit = re.search(r"QEMU_GDB_BP_HIT pc=([0-9a-fA-F]+)", transcript)
+    if not bp_hit:
+        raise RuntimeError(f"breakpoint hit marker missing from transcript\n{transcript}")
+    hit_pc = int(bp_hit.group(1), 16)
+    expected_pc = int(point, 0)
+    if hit_pc != expected_pc:
+        raise RuntimeError(
+            f"breakpoint stopped at wrong PC: {hit_pc:#x}, expected {expected_pc:#x}\n"
+            f"{transcript}"
+        )
     print(transcript)
 
 
@@ -454,6 +465,7 @@ set mipsfpu none
 target remote {host}:{port}
 watch *(unsigned int *){watch}
 continue
+printf "QEMU_GDB_WP_HIT pc=%lx\\n", $pc
 stepi
 delete breakpoints
 detach
@@ -485,6 +497,20 @@ quit
     for evidence in ("watchpoint", "detached"):
         if evidence.lower() not in transcript.lower():
             raise RuntimeError(f"watchpoint transcript lacks {evidence!r}\n{transcript}")
+    wp_hit = re.search(r"QEMU_GDB_WP_HIT pc=([0-9a-fA-F]+)", transcript)
+    if not wp_hit:
+        raise RuntimeError(
+            f"watchpoint hit marker missing from transcript\n{transcript}"
+        )
+    wp_triggered = re.search(
+        r"(?:Hardware watchpoint|watchpoint) \d+.*(?:Old|New) value",
+        transcript,
+        re.IGNORECASE,
+    )
+    if not wp_triggered:
+        raise RuntimeError(
+            f"watchpoint was not triggered (no value change reported)\n{transcript}"
+        )
     print(transcript)
     return True
 
