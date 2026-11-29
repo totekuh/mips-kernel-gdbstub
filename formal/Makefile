@@ -99,11 +99,10 @@ bp_table:
 		--function harness
 
 k0_clobber:
-	@echo "=== CBMC: k0 trampoline clobber (expect FAIL — bug #3) ==="
+	@echo "=== CBMC: k0 trampoline clobber (FIXED — expect PASS) ==="
 	cbmc harness_k0_clobber.c \
 		-I . --object-bits 8 --unwind 4 --unwinding-assertions \
-		--function harness 2>&1 | tee /dev/stderr | grep -q 'VERIFICATION FAILED'
-	@echo "CONFIRMED: k0 clobbered by interrupt in trampoline (bug #3)"
+		--function harness
 
 link_clobber:
 	@echo "=== CBMC: emulate_control_step link clobber (FIXED — expect PASS) ==="

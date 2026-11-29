@@ -137,12 +137,16 @@
 	.set pop
 	END(kgdbstub_trace_test_branch)
 
-	/* Patched at module load: load return PC, execute displaced word, jump. */
+	/* Patched at module load: load return PC, execute displaced word, jump.
+	 * IE is masked by trace_redirect() so no interrupt can clobber k0/k1.
+	 * We re-enable IE in the delay slot of jr k0 as we leave. */
 	.align 2
 	LEAF(kgdbstub_trace_resume)
 	lui k0, 0
 	ori k0, k0, 0
 	.word 0
+	mfc0 k1, CP0_STATUS
+	ori k1, k1, 0x1
 	jr k0
-	 nop
+	 mtc0 k1, CP0_STATUS
 	END(kgdbstub_trace_resume)

@@ -136,6 +136,15 @@ static int trace_is_control(u32 insn)
 	       (op >= 0x14 && op <= 0x17);
 }
 
+static int trace_uses_k0_k1(u32 insn)
+{
+	unsigned rs = (insn >> 21) & 0x1f;
+	unsigned rt = (insn >> 16) & 0x1f;
+	unsigned rd = (insn >> 11) & 0x1f;
+	return rs == 26 || rs == 27 || rt == 26 || rt == 27 ||
+	       rd == 26 || rd == 27;
+}
+
 static int trace_prepare_resume(u32 insn)
 {
 	unsigned long resume = (unsigned long)kgdbstub_trace_resume;
@@ -151,6 +160,8 @@ static int trace_prepare_resume(u32 insn)
 		return delay ? -EOPNOTSUPP : 0;
 	}
 	if (trace_is_control(insn))
+		return -EOPNOTSUPP;
+	if (trace_uses_k0_k1(insn))
 		return -EOPNOTSUPP;
 
 	words[0] = 0x3c1a0000U | ((next >> 16) & 0xffff); /* lui k0, hi */
@@ -186,6 +197,8 @@ static void trace_redirect(struct pt_regs *regs)
 	regs->cp0_epc = trace_branch ? trace_branch_next(regs) :
 		(unsigned long)kgdbstub_trace_resume;
 	regs->cp0_cause &= ~CAUSEF_BD;
+	if (!trace_branch)
+		regs->cp0_status &= ~ST0_IE;
 }
 
 static int trace_restore_worker(void *unused)
