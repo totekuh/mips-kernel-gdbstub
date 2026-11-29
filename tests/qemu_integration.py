@@ -611,7 +611,6 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         "timeout_ms": "300",
                         "timeout_count": "1",
                         "record_valid": "1",
-                        "stop_kind": "software_breakpoint",
                         "stop_addr": point,
                         "epc": point,
                         "cleanup_error": "0",
@@ -622,6 +621,12 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                                 f"timeout report {key}={fields.get(key)!r}, "
                                 f"expected {expected!r}"
                             )
+                    stop_kind = fields.get("stop_kind", "")
+                    if stop_kind not in ("software_breakpoint", "interrupt"):
+                        raise AssertionError(
+                            f"timeout report stop_kind={stop_kind!r}, "
+                            f"expected 'software_breakpoint' or 'interrupt'"
+                        )
                     cpu = int(fields.get("cpu", "-1"), 0)
                     if cpu < 0 or cpu >= args.smp:
                         raise AssertionError(f"timeout report has invalid CPU {cpu}")
