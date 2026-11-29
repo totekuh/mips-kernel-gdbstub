@@ -195,6 +195,17 @@ void _start(void)
 		"trace_deref_reg=29 trace_deref_size=4";
 	static const char timeout_parameters[] =
 		"port=4447 selftest=1 stop_timeout_ms=300";
+	static const char bad_selftest_parameters[] =
+		"port=4447 selftest=1 trace_selftest=5";
+	static const char bad_count_parameters[] =
+		"port=4447 selftest=1 trace_count=100";
+	static const char bad_delay_parameters[] =
+		"port=4447 selftest=1 trace_restore_delay_ms=99999";
+	static const char bad_conflict_parameters[] =
+		"port=4447 selftest=1 trace_once=1 trace_count=4 trace_selftest=1";
+	static const char bad_deref_parameters[] =
+		"port=4447 selftest=1 trace_once=1 trace_selftest=1 "
+		"trace_deref_reg=40 trace_deref_size=4";
 	const char *parameters = normal_parameters;
 	long descriptor, count;
 	size_t used = 0;
@@ -220,6 +231,16 @@ void _start(void)
 	} else if (text_contains(command_line, "kgdbstub.trace_test=timeout")) {
 		trace_mode = 4;
 		parameters = timeout_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=bad_selftest")) {
+		parameters = bad_selftest_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=bad_count")) {
+		parameters = bad_count_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=bad_delay")) {
+		parameters = bad_delay_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=bad_conflict")) {
+		parameters = bad_conflict_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=bad_deref")) {
+		parameters = bad_deref_parameters;
 	}
 
 	descriptor = syscall3(SYS_OPEN, (long)"/kgdbstub.ko", O_RDONLY, 0);

@@ -19,6 +19,7 @@ from smp_collision import (
     attach_rsp,
     read_word,
     run_smp_break_collision,
+    run_smp_watch_collisions,
     wait_word_mask,
     write_word,
 )
@@ -552,6 +553,82 @@ def run_rsp_interrupt(host: str, port: int) -> None:
     print("RSP asynchronous Ctrl-C: PASS")
 
 
+def run_rsp_stopped_tests(host: str, port: int, point: str, endian: str) -> None:
+    addr = int(point, 0)
+    rsp = RSP(host, port, timeout=10.0)
+    try:
+        if "PacketSize=fff" not in rsp.send("qSupported"):
+            raise AssertionError("stopped-tests negotiation failed")
+        reason = rsp.send("?")
+        if not reason.startswith("T02"):
+            raise AssertionError(f"stopped-tests attach was not SIGINT: {reason!r}")
+        if rsp.send(f"Z0,{addr:x},4") != "OK":
+            raise AssertionError("stopped-tests breakpoint insertion failed")
+
+        # Continue to breakpoint — target re-hits immediately
+        rsp.sock.sendall(RSP.frame(b"c"))
+        if rsp._byte() != b"+":
+            raise AssertionError("stopped-tests continue ack failed")
+        stop = rsp.recv_reply()
+        rsp.sock.sendall(b"+")
+        if not stop.startswith("T05"):
+            raise AssertionError(f"stopped-tests BP stop was not SIGTRAP: {stop!r}")
+
+        # (a) Continue with explicit address — re-hits same BP
+        rsp.sock.sendall(RSP.frame(f"c{addr:x}".encode()))
+        if rsp._byte() != b"+":
+            raise AssertionError("continue-with-addr ack failed")
+        stop = rsp.recv_reply()
+        rsp.sock.sendall(b"+")
+        if not stop.startswith("T05"):
+            raise AssertionError(f"continue-with-addr stop: {stop!r}")
+
+        # (b) Continue to user-space address — rejected
+        expect(rsp.send("c00000004"), "E01", "continue to user-space address")
+
+        # (c) Step to unaligned address — rejected
+        expect(rsp.send("s80000001"), "E01", "step to unaligned address")
+
+        # (d) vCont;S uppercase step
+        rsp.sock.sendall(RSP.frame(b"vCont;S"))
+        if rsp._byte() != b"+":
+            raise AssertionError("vCont;S ack failed")
+        stop = rsp.recv_reply()
+        rsp.sock.sendall(b"+")
+        if not stop.startswith("T05"):
+            raise AssertionError(f"vCont;S step stop: {stop!r}")
+
+        # (e) vCont;C uppercase continue — re-hits BP
+        rsp.sock.sendall(RSP.frame(b"vCont;C"))
+        if rsp._byte() != b"+":
+            raise AssertionError("vCont;C ack failed")
+        stop = rsp.recv_reply()
+        rsp.sock.sendall(b"+")
+        if not stop.startswith("T05"):
+            raise AssertionError(f"vCont;C stop: {stop!r}")
+
+        # (f) Stray byte during wait — ignored, then Ctrl-C interrupts
+        rsp.sock.sendall(RSP.frame(b"c"))
+        if rsp._byte() != b"+":
+            raise AssertionError("stray-byte continue ack failed")
+        time.sleep(0.15)
+        rsp.sock.sendall(b"\x41")
+        time.sleep(0.15)
+        rsp.sock.sendall(b"\x03")
+        stop = rsp.recv_reply()
+        rsp.sock.sendall(b"+")
+        if not stop.startswith("T02"):
+            raise AssertionError(f"stray-byte interrupt stop: {stop!r}")
+
+        if rsp.send(f"z0,{addr:x},4") != "OK":
+            raise AssertionError("stopped-tests breakpoint removal failed")
+        if rsp.send("D") != "OK":
+            raise AssertionError("stopped-tests detach failed")
+    finally:
+        rsp.close()
+    print("RSP stopped-target protocol edge cases: PASS")
+
+
 def run_mcp(
     python: str,
     executable: str,
@@ -815,7 +892,8 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     print("QEMU four-hit trace and dereference capture: PASS")
                     return
                 if args.smp > 1:
-                    break_cpus, break_epoch, break_ready, *_ = (
+                    (break_cpus, break_epoch, break_ready,
+                     watch_cpus, watch_epoch, watch_ready) = (
                         smp_selftest_addresses(log)
                     )
                     run_smp_break_collision(
@@ -830,11 +908,24 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         args.endian,
                     )
                     assert_guest_log(log, [])
+                    run_smp_watch_collisions(
+                        "127.0.0.1",
+                        port,
+                        int(watch, 0),
+                        watch_cpus,
+                        watch_epoch,
+                        watch_ready,
+                        (1 << args.smp) - 1,
+                        int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
+                        args.endian,
+                    )
+                    assert_guest_log(log, [])
                 subprocess.run(
                     [
                         os.fspath(Path(__file__).with_name("rsp_smoke.py")),
                         "--host", "127.0.0.1",
                         "--port", str(port),
+                        "--break-base", memory,
                     ],
                     check=True,
                     timeout=30,
@@ -855,6 +946,10 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     )
                 assert_guest_log(log, [])
                 run_rsp_interrupt("127.0.0.1", port)
+                assert_guest_log(log, [])
+                run_rsp_stopped_tests(
+                    "127.0.0.1", port, point, args.endian
+                )
                 assert_guest_log(log, [])
                 if args.mcp_python:
                     run_mcp(
@@ -901,8 +996,12 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument(
         "--trace-test",
-        choices=("ordinary", "branch", "multishot", "nohit", "timeout"),
-        help="run one deterministic tracepoint or timeout/unload scenario",
+        choices=(
+            "ordinary", "branch", "multishot", "nohit", "timeout",
+            "bad_selftest", "bad_count", "bad_delay", "bad_conflict",
+            "bad_deref",
+        ),
+        help="run one deterministic tracepoint, timeout, or parameter validation scenario",
     )
     parser.add_argument(
         "--mcp-python",
