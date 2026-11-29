@@ -600,7 +600,7 @@ out_proc:
 	return ret;
 }
 
-void trace_cleanup(void)
+int trace_cleanup(void)
 {
 	int ret, state;
 
@@ -609,7 +609,7 @@ void trace_cleanup(void)
 		trace_proc = NULL;
 	}
 	if (!trace_addr)
-		return;
+		return 0;
 
 	for (;;) {
 		state = atomic_read(&trace_state);
@@ -629,7 +629,6 @@ void trace_cleanup(void)
 	}
 
 	if (atomic_read(&trace_state) == TRACE_COMPLETE) {
-		/* No stale BREAK may survive after the vector is removed. */
 		flush_insn(trace_addr);
 		flush_deferred_insns();
 	}
@@ -643,4 +642,7 @@ void trace_cleanup(void)
 		kthread_stop(trace_restore_thread);
 		trace_restore_thread = NULL;
 	}
+	if (atomic_read(&trace_state) == TRACE_FAILED)
+		return -EIO;
+	return 0;
 }

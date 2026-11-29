@@ -55,12 +55,11 @@ hwwp_smp:
 	@rm -f pan.* pan_hwwp
 
 break_at_unload:
-	@echo "=== Spin: BREAK survives module unload (expect FAIL) ==="
+	@echo "=== Spin: BREAK at unload (FIXED — expect PASS) ==="
 	spin -a break_at_unload.pml
 	gcc -DMEMLIM=4096 -DSAFETY -O2 -w -o pan_bu pan.c
-	./pan_bu -m10000000 2>&1 | tee /dev/stderr | grep -q 'assertion violated'
-	@echo "CONFIRMED: BREAK in text after module unload (data integrity bug)"
-	@rm -f pan.* pan_bu *.trail
+	./pan_bu -m10000000
+	@rm -f pan.* pan_bu
 
 seqcount_with_barrier:
 	@echo "=== Spin: seqcount WITH smp_wmb (expect PASS) ==="

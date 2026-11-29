@@ -127,7 +127,7 @@ void flush_deferred_insns(void);
 
 /* ---- non-blocking tracepoint and bounded capture ring ---- */
 int  trace_init(void);
-void trace_cleanup(void);
+int  trace_cleanup(void);
 int  trace_handle_break(struct pt_regs *regs, unsigned long addr);
 int  trace_is_registered(unsigned long addr);
 asmlinkage int kgdbstub_trace_exception(struct pt_regs *regs,

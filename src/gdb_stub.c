@@ -993,7 +993,10 @@ out_timeout:
 static void __exit kgdbstub_exit(void)
 {
 	/* Restore the private trace BREAK while its vector is still live. */
-	trace_cleanup();
+	if (trace_cleanup())
+		printk(KERN_CRIT
+		       "kgdbstub: BREAK instruction remains in kernel text"
+		       " (trace restore failed)\n");
 	gdb_server_stop();
 	selftest_stop();
 	synchronize_sched();

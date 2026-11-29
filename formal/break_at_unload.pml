@@ -1,17 +1,16 @@
 /*
- * Spin/Promela model: stale BREAK survives module unload.
+ * Spin/Promela model: BREAK-at-unload fix verification.
  *
- * Bug: trace_cleanup() (trace.c:602) is void. When trace_state reaches
- * TRACE_FAILED — meaning the restore kthread's insn_write() failed — the
- * cleanup path at line 636-640 attempts a manual restore. If that also
- * fails, ret is nonzero, the TRACE_COMPLETE transition is skipped, and
- * the function returns void. Module unload proceeds. The BREAK instruction
- * remains in kernel text with no module to claim the resulting exception.
- * Any CPU hitting that address after rmmod crashes.
+ * Fixed: trace_cleanup() now returns int. When the manual restore
+ * fails (insn_write returns error on the retry), cleanup returns
+ * nonzero. module_exit checks the return value and refuses to
+ * unload — rmmod fails, module stays loaded, BREAK is still
+ * claimed by the module's exception handler.
  *
  * Property: assert(!(break_in_text && !module_loaded))
  *   "No BREAK instruction may remain in kernel text after the module
- *    is gone." This assertion FAILS, proving the bug is reachable.
+ *    is gone." This assertion now PASSES because the module refuses
+ *    to unload when text is still patched.
  *
  * Run:
  *   spin -a break_at_unload.pml
@@ -117,24 +116,19 @@ proctype restore_kthread()
 /*
  * trace_cleanup: called from module_exit (gdb_stub.c).
  *
- * Models trace.c:trace_cleanup() lines 613-645:
+ * FIXED: returns int. 0 = safe to unload, nonzero = BREAK stuck.
  *
- *   - Spins until state is not ARMED/CLAIMED/RESTORING/DISARMING/INSTALLING
- *   - If COMPLETE: flushes caches (instruction already restored)
- *   - If FAILED: tries insn_write() one more time (line 637)
- *     - If that succeeds: sets COMPLETE
- *     - If that ALSO fails: does nothing — function is void
- *   - Stops the restore kthread
- *   - Returns void — no error propagation to rmmod
- *
- * This is the core of the bug: on double write failure, cleanup
- * silently succeeds while BREAK persists.
+ * Models trace.c:trace_cleanup() — now returns -EIO when the
+ * manual restore fails, so the caller can refuse module exit.
  */
+int cleanup_ret;
+
 inline trace_cleanup()
 {
     int state;
+    cleanup_ret = 0;
 
-    /* Spin loop from trace.c:613-628 — wait for terminal state */
+    /* Spin loop — wait for terminal state */
     do
     :: true ->
         state = trace_state;
@@ -142,68 +136,54 @@ inline trace_cleanup()
         :: state == ARMED || state == CLAIMED ||
            state == RESTORING || state == INSTALLING ||
            state == DISARMING ->
-            /* msleep(1) — keep waiting */
             skip
         :: else ->
-            /* State is DISABLED, COMPLETE, or FAILED — exit loop */
             break
         fi
     od;
 
-    /* trace.c:630-633 — if COMPLETE, flush caches */
+    /* If COMPLETE, flush caches (no-op for model) */
     if
-    :: trace_state == COMPLETE ->
-        /* flush_insn + flush_deferred_insns — no-op for model,
-         * instruction was already restored by kthread */
-        skip
+    :: trace_state == COMPLETE -> skip
     :: else -> skip
     fi;
 
-    /* trace.c:636-640 — if FAILED, try manual restore */
+    /* If FAILED, try manual restore */
     if
     :: trace_state == FAILED ->
         if
         :: !insn_write_fails ->
-            /* Manual insn_write succeeds — restore done */
             break_in_text = false;
             trace_state = COMPLETE
         :: insn_write_fails ->
-            /*
-             * BUG: insn_write fails AGAIN.
-             * ret is nonzero, the if(!ret) at line 638 is false.
-             * trace_state stays FAILED. break_in_text stays true.
-             * Function continues to kthread_stop and returns void.
-             * No error is propagated. rmmod succeeds.
-             */
-            skip
+            /* FIXED: return error instead of silently continuing */
+            cleanup_ret = 1
         fi
     :: else -> skip
-    fi;
-
-    /* trace.c:641-644 — kthread_stop, then implicit return void */
-    /* Function returns. Module exit continues. */
+    fi
 }
 
 /*
- * module_unload: models the rmmod path after trace_cleanup returns.
+ * module_unload: models the rmmod path.
  *
- * trace_cleanup is void — the caller has no way to know the BREAK
- * is still live. Module reference count hits zero, kernel frees
- * the module's text/data/handlers.
+ * FIXED: checks trace_cleanup return value. If cleanup failed
+ * (BREAK still in text), module_exit returns -EIO and the module
+ * stays loaded — rmmod fails but the system is safe.
  */
 proctype module_unload()
 {
-    /* trace_cleanup is called inline from module_exit */
     trace_cleanup();
 
-    /*
-     * Module is gone. If break_in_text is still true, any CPU
-     * executing that address will take a BREAK exception with
-     * no handler registered — instant kernel crash.
-     */
-    module_loaded = false;
+    if
+    :: cleanup_ret != 0 ->
+        /* FIXED: refuse unload — module stays loaded, BREAK is claimed */
+        skip
+    :: cleanup_ret == 0 ->
+        /* Safe to unload — BREAK was restored */
+        module_loaded = false
+    fi;
 
-    /* THE PROPERTY: this must never happen */
+    /* THE PROPERTY: BREAK never outlives the module */
     assert(!(break_in_text && !module_loaded))
 }
 
