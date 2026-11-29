@@ -21,7 +21,7 @@
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("MIPS kernel GDB stub over TCP");
-MODULE_AUTHOR("witchtape");
+MODULE_AUTHOR("totekuh");
 
 #define RSP_BUFSZ 4096
 #define NUM_GDB_REGS 72
