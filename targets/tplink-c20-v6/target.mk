@@ -30,3 +30,4 @@ EXPECTED_ELF_FLAGS := 0x70001001
 MODULE_PORT := 4447
 QEMU_CPU := 34Kf
 QEMU_SMP := 1
+QEMU_KCFLAGS := -Wno-unused-but-set-variable

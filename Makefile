@@ -47,7 +47,8 @@ BUILD_ARGS := \
 	--build-arg KERNEL_BUILD_NAME=$(KERNEL_BUILD_NAME) \
 	--build-arg KERNEL_SWRT_NAME=$(KERNEL_SWRT_NAME) \
 	--build-arg EXPECTED_VERMAGIC="$(EXPECTED_VERMAGIC)" \
-	--build-arg MODULE_PORT=$(MODULE_PORT)
+	--build-arg MODULE_PORT=$(MODULE_PORT) \
+	--build-arg QEMU_KCFLAGS="$(QEMU_KCFLAGS)"
 
 .PHONY: all build extract verify symbols clean help list-targets test e2e qemu-image qemu-test
 
@@ -71,7 +72,7 @@ list-targets:
 	done
 
 build:
-	docker build --pull --target builder $(BUILD_ARGS) -t $(IMAGE_REF) .
+	DOCKER_BUILDKIT=0 docker build --pull --target builder $(BUILD_ARGS) -t $(IMAGE_REF) .
 
 extract: build
 	mkdir -p $(OUTDIR)
@@ -93,7 +94,7 @@ test:
 	$(PYTHON) -m unittest discover -v tests
 
 qemu-image:
-	docker build --pull --target qemu $(BUILD_ARGS) -t $(IMAGE_REF)-qemu .
+	DOCKER_BUILDKIT=0 docker build --pull --target qemu $(BUILD_ARGS) -t $(IMAGE_REF)-qemu .
 	mkdir -p $(QEMU_OUTDIR)
 	@container_id="$$(docker create $(IMAGE_REF)-qemu)"; \
 	trap 'docker rm -f "$$container_id" >/dev/null 2>&1 || true' EXIT; \

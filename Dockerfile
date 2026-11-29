@@ -207,6 +207,7 @@ ARG TARGET_PROFILE=tplink-c20-v6
 ARG KERNEL_BUILD_NAME
 ARG KERNEL_SWRT_NAME
 ARG MODULE_PORT=4447
+ARG QEMU_KCFLAGS="-Wno-unused-but-set-variable"
 COPY tests/qemu/init.c /build/qemu/init.c
 RUN cd /build/linux \
     && ARCH=mips CROSS_COMPILE=${TARGET_TRIPLE}- \
@@ -244,7 +245,7 @@ RUN cd /build/linux \
     && make ARCH=mips CROSS_COMPILE=${TARGET_TRIPLE}- oldnoconfig \
     && make -j4 ARCH=mips CROSS_COMPILE=${TARGET_TRIPLE}- \
         BUILD_NAME="${KERNEL_BUILD_NAME}" SWRT_NAME="${KERNEL_SWRT_NAME}" \
-        KCFLAGS="-Wno-unused-but-set-variable -Wno-error=discarded-qualifiers" vmlinux \
+        KCFLAGS="${QEMU_KCFLAGS}" vmlinux \
     && mkdir -p /qemu-output \
     && cp vmlinux /qemu-output/ \
     && cp /build/kgdbstub/kgdbstub.ko /qemu-output/
