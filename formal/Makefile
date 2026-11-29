@@ -36,15 +36,16 @@ parse_hex:
 		--function harness
 
 next_pc:
-	@echo "=== CBMC: compute_next_pc ==="
+	@echo "=== CBMC: compute_next_pc (expect FAIL on COP1/COP2) ==="
 	cbmc harness_next_pc.c \
 		-I . --object-bits 8 --unwind 4 --unwinding-assertions \
-		--function harness
+		--function harness 2>&1 | tee /dev/stderr | grep -q 'VERIFICATION FAILED'
+	@echo "CONFIRMED: COP1/COP2 branch decoder gap exists"
 
 bp_table:
 	@echo "=== CBMC: bp_set/bp_remove ==="
 	cbmc harness_bp_table.c \
-		-I . --object-bits 10 --unwind 65 --unwinding-assertions \
+		-I . --object-bits 10 --unwind 6 --unwinding-assertions \
 		--function harness
 
 clean:

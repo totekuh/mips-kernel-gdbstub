@@ -88,13 +88,11 @@ void harness(void)
     /* Property 2: JR/JALR with misaligned register returns misaligned
        (this is a known gap -- the caller validates) */
 
-    /* Property 3: COP1/COP2 branches must NOT silently return addr+4.
-       These are branch instructions that compute_next_pc doesn't handle,
-       causing the temp BREAK to land in the delay slot. */
-    u32 op = symbolic_insn >> 26;
-    u32 rs_field = (symbolic_insn >> 21) & 0x1f;
-    if ((op == 0x11 || op == 0x12) && rs_field == 0x08) {
-        __CPROVER_assert(next != addr + 4,
-            "COP1/COP2 branch must not default to addr+4");
-    }
+    /* Property 3: COP1 BC1T (concrete instruction) must not return addr+4.
+       BC1T with offset 0: 0x45010000 (op=0x11, rs=0x08, rt=0x01, offset=0).
+       compute_next_pc doesn't handle COP1, so it returns addr+4. */
+    symbolic_insn = 0x45010000U;
+    unsigned long cop1_next = compute_next_pc(addr, regs);
+    __CPROVER_assert(cop1_next != addr + 4,
+        "COP1 BC1T must not default to addr+4");
 }

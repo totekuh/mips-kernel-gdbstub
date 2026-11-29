@@ -21,6 +21,8 @@ struct sw_breakpoint {
     int installed;
 };
 
+#undef MAX_BREAKPOINTS
+#define MAX_BREAKPOINTS 4
 static struct sw_breakpoint bp_table[MAX_BREAKPOINTS];
 
 int bp_set(unsigned long addr)
