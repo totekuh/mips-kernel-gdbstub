@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import socket
+import time
 
 
 class RSP:
@@ -147,6 +148,11 @@ def main() -> None:
         expect(rsp.send("M0,4:deadbeef"), "E01", "write mem user-space addr")
         expect(rsp.send("M80000000,4:dead"), "E01", "write mem length mismatch")
 
+        # --- Probe failure on unmapped kernel address → E14 ---
+        # kseg1 beyond 256MB physical RAM — reliably unmapped on QEMU Malta
+        expect(rsp.send("mb0000000,4"), "E14", "read unmapped kernel addr")
+        expect(rsp.send("Mb0000000,4:deadbeef"), "E14", "write unmapped kernel addr")
+
         # --- Bad checksum with non-hex bytes ---
         rsp.sock.sendall(b"$g#zz")
         nak = rsp._byte()
@@ -255,6 +261,36 @@ def main() -> None:
         expect(recovered.send("D"), "OK", "post-overflow detach")
     finally:
         recovered.close()
+
+    try:
+        kill_session = RSP(args.host, args.port)
+    except OSError as exc:
+        raise AssertionError(f"kill test: connect failed: {exc}") from exc
+    try:
+        if "PacketSize=fff" not in kill_session.send("qSupported"):
+            raise AssertionError("kill session negotiation failed")
+        kill_session.sock.sendall(RSP.frame(b"k"))
+        try:
+            kill_session.sock.recv(1)
+        except (ConnectionError, socket.timeout, OSError):
+            pass
+    finally:
+        kill_session.close()
+
+    time.sleep(0.2)
+
+    try:
+        post_kill = RSP(args.host, args.port)
+    except OSError as exc:
+        raise AssertionError(
+            f"post-kill recovery: reconnect failed: {exc}"
+        ) from exc
+    try:
+        if "PacketSize=fff" not in post_kill.send("qSupported"):
+            raise AssertionError("stub did not recover after kill")
+        expect(post_kill.send("D"), "OK", "post-kill detach")
+    finally:
+        post_kill.close()
 
     print("RSP smoke: PASS")
 

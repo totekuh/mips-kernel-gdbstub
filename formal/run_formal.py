@@ -280,6 +280,23 @@ CBMC_CHECKS = [
         "defines": ["BUGGY"],
         "expect": "fail",
     },
+    {
+        "name": "trace_init",
+        "desc": "trace_init addr validation (misaligned, delay-slot, BREAK)",
+        "file": "harness_trace_init.c",
+        "unwind": 4,
+        "object_bits": 8,
+        "expect": "pass",
+    },
+    {
+        "name": "trace_init_buggy",
+        "desc": "trace_init WITHOUT delay-slot check (regression)",
+        "file": "harness_trace_init.c",
+        "unwind": 4,
+        "object_bits": 8,
+        "defines": ["BUGGY"],
+        "expect": "fail",
+    },
 ]
 
 

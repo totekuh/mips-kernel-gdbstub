@@ -593,6 +593,12 @@ def run_rsp_stopped_tests(host: str, port: int, point: str, endian: str) -> None
         if not stop.startswith("T05"):
             raise AssertionError(f"stopped-tests BP stop was not SIGTRAP: {stop!r}")
 
+        # bp_remove while suspended: BPs set while stopped get installed=0
+        # (bp_all_suspended is 1), so removal skips insn_write.
+        second_bp = addr + 8
+        expect(rsp.send(f"Z0,{second_bp:x},4"), "OK", "set BP while stopped")
+        expect(rsp.send(f"z0,{second_bp:x},4"), "OK", "remove suspended BP")
+
         # (a) Continue with explicit address — re-hits same BP
         rsp.sock.sendall(RSP.frame(f"c{addr:x}".encode()))
         if rsp._byte() != b"+":
@@ -638,6 +644,19 @@ def run_rsp_stopped_tests(host: str, port: int, point: str, endian: str) -> None
         rsp.sock.sendall(b"+")
         if not stop.startswith("T02"):
             raise AssertionError(f"stray-byte interrupt stop: {stop!r}")
+
+        # (g) Step with explicit address — set EPC to BP addr, step one insn
+        rsp.sock.sendall(RSP.frame(f"s{addr:x}".encode()))
+        if rsp._byte() != b"+":
+            raise AssertionError("step-with-addr ack failed")
+        stop = rsp.recv_reply()
+        rsp.sock.sendall(b"+")
+        if not stop.startswith("T05"):
+            raise AssertionError(f"step-with-addr stop: {stop!r}")
+        new_pc_hex = rsp.send(f"p{37:x}")
+        new_pc = int.from_bytes(bytes.fromhex(new_pc_hex), byteorder=endian)
+        if new_pc == addr:
+            raise AssertionError(f"step-with-addr PC did not advance: {new_pc:#x}")
 
         if rsp.send(f"z0,{addr:x},4") != "OK":
             raise AssertionError("stopped-tests breakpoint removal failed")
@@ -1083,7 +1102,7 @@ def main() -> None:
         choices=(
             "ordinary", "branch", "multishot", "nohit", "timeout",
             "bad_selftest", "bad_count", "bad_delay", "bad_conflict",
-            "bad_deref",
+            "bad_deref", "bad_align",
         ),
         help="run one deterministic tracepoint, timeout, or parameter validation scenario",
     )

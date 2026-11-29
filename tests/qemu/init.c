@@ -206,6 +206,8 @@ void _start(void)
 	static const char bad_deref_parameters[] =
 		"port=4447 selftest=1 trace_once=1 trace_selftest=1 "
 		"trace_deref_reg=40 trace_deref_size=4";
+	static const char bad_align_parameters[] =
+		"port=4447 selftest=1 trace_addr=0x80000001 trace_once=1";
 	const char *parameters = normal_parameters;
 	long descriptor, count;
 	size_t used = 0;
@@ -241,6 +243,8 @@ void _start(void)
 		parameters = bad_conflict_parameters;
 	} else if (text_contains(command_line, "kgdbstub.trace_test=bad_deref")) {
 		parameters = bad_deref_parameters;
+	} else if (text_contains(command_line, "kgdbstub.trace_test=bad_align")) {
+		parameters = bad_align_parameters;
 	}
 
 	descriptor = syscall3(SYS_OPEN, (long)"/kgdbstub.ko", O_RDONLY, 0);

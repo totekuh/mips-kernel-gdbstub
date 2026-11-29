@@ -126,7 +126,7 @@ qemu-test: qemu-image
 			--endian "$(TARGET_ENDIAN)" \
 			--expect-load-error "requires an SMP runtime"; \
 	fi
-	@for bad in bad_selftest bad_count bad_delay bad_conflict bad_deref; do \
+	@for bad in bad_selftest bad_count bad_delay bad_conflict bad_deref bad_align; do \
 		$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
 			--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
 			--endian "$(TARGET_ENDIAN)" \
