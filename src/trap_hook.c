@@ -678,6 +678,8 @@ static int vector_write(int index, unsigned long value)
 	local_irq_save(flags);
 	ret = probe_kernel_write(&exception_table[index], &value, sizeof(value));
 	__asm__ __volatile__("sync" : : : "memory");
+	if (!ret)
+		flush_insn((unsigned long)&exception_table[index]);
 	local_irq_restore(flags);
 	return ret;
 }

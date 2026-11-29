@@ -365,7 +365,11 @@ static int set_gdb_reg_value(int regno, u32 value)
 	case 34: kgdb.regs[REG_HI] = value; break;
 	case 35: kgdb.regs[REG_BADVADDR] = value; break;
 	case 36: kgdb.regs[REG_CAUSE] = value; break;
-	case 37: kgdb.regs[REG_EPC] = value; break;
+	case 37:
+		if (value < 0x80000000UL || (value & 3))
+			return -EINVAL;
+		kgdb.regs[REG_EPC] = value;
+		break;
 	}
 	return 0;
 }

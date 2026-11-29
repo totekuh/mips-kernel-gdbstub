@@ -75,6 +75,12 @@
 	.align 5
 	NESTED(\name, PT_SIZE, sp)
 	.set noat
+	.set noreorder
+	mfc0 k0, CP0_STATUS
+	andi k0, k0, 0x18
+	bnez k0, 1f
+	 nop
+	.set reorder
 	KGDB_SAVE_ALL
 	.set at
 	STI
