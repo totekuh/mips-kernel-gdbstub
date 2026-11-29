@@ -800,7 +800,8 @@ static int gdb_server_thread(void *data)
 		if (ret < 0) {
 			if (kthread_should_stop())
 				break;
-			if (ret == -EAGAIN || ret == -ERESTARTSYS)
+			if (ret == -EAGAIN || ret == -ERESTARTSYS ||
+			    ret == -EINTR || ret == -ECONNABORTED)
 				continue;
 			break;
 		}
@@ -812,6 +813,13 @@ static int gdb_server_thread(void *data)
 		}
 		client_sock = accepted;
 		mutex_unlock(&socket_lock);
+		{
+			struct timeval tv;
+			tv.tv_sec = 30;
+			tv.tv_usec = 0;
+			kernel_setsockopt(accepted, SOL_SOCKET, SO_RCVTIMEO,
+					  (char *)&tv, sizeof(tv));
+		}
 
 		printk(KERN_INFO "kgdbstub: GDB connected\n");
 		if (kgdb.stopped)
@@ -825,9 +833,9 @@ static int gdb_server_thread(void *data)
 				flush_deferred_insns();
 				ret = socket_try_recv_byte(&interrupt);
 				if (ret == 1) {
-					if (interrupt != 3 ||
-					    kgdbstub_request_interrupt())
-						break;
+					if (interrupt == 3)
+						kgdbstub_request_interrupt();
+					continue;
 				} else if (ret != -EAGAIN && ret != -EWOULDBLOCK) {
 					break;
 				}
