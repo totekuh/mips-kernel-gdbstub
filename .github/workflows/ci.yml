@@ -28,6 +28,22 @@ jobs:
           python -m coverage run --source=tools -m unittest discover tests/ -p 'test_*.py' -v
           python -m coverage report --fail-under=80
 
+  formal:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Spin and CBMC
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq spin cbmc
+
+      - name: Run Spin models
+        run: make -C formal spin
+
+      - name: Run CBMC harnesses
+        run: make -C formal cbmc
+
   build:
     needs: test
     runs-on: ubuntu-latest

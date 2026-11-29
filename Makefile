@@ -50,7 +50,7 @@ BUILD_ARGS := \
 	--build-arg MODULE_PORT=$(MODULE_PORT) \
 	--build-arg QEMU_KCFLAGS="$(QEMU_KCFLAGS)"
 
-.PHONY: all build extract verify symbols clean help list-targets test e2e qemu-image qemu-test
+.PHONY: all build extract verify symbols clean help list-targets test e2e qemu-image qemu-test verify-formal
 
 all: extract
 
@@ -142,6 +142,9 @@ symbols:
 	fi
 	$(PYTHON) tools/kallsyms_to_elf.py --output "$(SYMBOL_OUTPUT)" \
 		--endian "$(TARGET_ENDIAN)" -- "$(KALLSYMS)"
+
+verify-formal:
+	$(MAKE) -C formal all
 
 clean:
 	rm -rf $(OUTDIR)
