@@ -411,17 +411,8 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 			return 0;
 		addr = hwwp_hit_addr();
 		selftest_record_watch(addr);
-		if (!trap_try_claim()) {
-#if KGDBSTUB_HW_WATCHPOINTS
-			if (read_c0_cause() & CAUSEF_WP)
-				write_c0_cause(read_c0_cause() ^ CAUSEF_WP);
-			write_c0_watchlo0(0);
-			write_c0_watchlo1(0);
-			write_c0_watchlo2(0);
-			write_c0_watchlo3(0);
-#endif
-			return 1;
-		}
+		if (!trap_try_claim())
+			return 0;
 		kgdb.watch_type = hwwp_hit_type();
 		if (read_c0_cause() & CAUSEF_WP)
 			write_c0_cause(read_c0_cause() ^ CAUSEF_WP);
@@ -687,8 +678,6 @@ static int vector_write(int index, unsigned long value)
 	local_irq_save(flags);
 	ret = probe_kernel_write(&exception_table[index], &value, sizeof(value));
 	__asm__ __volatile__("sync" : : : "memory");
-	if (!ret)
-		flush_insn((unsigned long)&exception_table[index]);
 	local_irq_restore(flags);
 	return ret;
 }

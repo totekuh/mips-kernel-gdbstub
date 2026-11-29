@@ -11,12 +11,18 @@ class RSP:
     def __init__(self, host: str, port: int, timeout: float = 5.0) -> None:
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self.sock.settimeout(timeout)
+        self._timeout = timeout
 
     def close(self) -> None:
         self.sock.close()
 
     def _byte(self) -> bytes:
-        data = self.sock.recv(1)
+        try:
+            data = self.sock.recv(1)
+        except socket.timeout:
+            raise TimeoutError(
+                f"recv timed out after {self._timeout}s waiting for 1 byte"
+            ) from None
         if not data:
             raise ConnectionError("stub closed the connection")
         return data
@@ -44,7 +50,17 @@ class RSP:
             if byte == b"#":
                 break
             payload.extend(byte)
-        wire_sum = int((self._byte() + self._byte()).decode(), 16)
+            if len(payload) > 8192:
+                raise AssertionError(
+                    f"reply exceeded 8192 bytes without '#' terminator"
+                )
+        raw_sum = self._byte() + self._byte()
+        try:
+            wire_sum = int(raw_sum.decode(), 16)
+        except ValueError:
+            raise AssertionError(
+                f"reply checksum contains non-hex bytes: {raw_sum!r}"
+            ) from None
         actual = sum(payload) & 0xFF
         if wire_sum != actual:
             raise AssertionError(f"reply checksum {wire_sum:02x} != {actual:02x}")
@@ -138,7 +154,10 @@ def main() -> None:
     finally:
         rsp.close()
 
-    oversized = RSP(args.host, args.port)
+    try:
+        oversized = RSP(args.host, args.port)
+    except OSError as exc:
+        raise AssertionError(f"oversized-packet test: connect failed: {exc}") from exc
     try:
         payload = b"q" * 4096
         checksum = sum(payload) & 0xff
@@ -147,7 +166,12 @@ def main() -> None:
     finally:
         oversized.close()
 
-    recovered = RSP(args.host, args.port)
+    try:
+        recovered = RSP(args.host, args.port)
+    except OSError as exc:
+        raise AssertionError(
+            f"post-overflow recovery: reconnect failed: {exc}"
+        ) from exc
     try:
         if "PacketSize=fff" not in recovered.send("qSupported"):
             raise AssertionError("stub did not recover after oversized packet")

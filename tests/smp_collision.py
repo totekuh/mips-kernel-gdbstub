@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 import time
 
 from rsp_smoke import RSP
@@ -40,13 +41,23 @@ def wait_word_mask(
 
 
 def continue_to_stop(rsp: RSP, timeout: float = 15.0) -> str:
+    saved = rsp.sock.gettimeout()
     rsp.sock.settimeout(timeout)
-    rsp.sock.sendall(RSP.frame(b"c"))
-    if rsp._byte() != b"+":
-        raise AssertionError("continue packet was not acknowledged")
-    stop = rsp.recv_reply()
-    rsp.sock.sendall(b"+")
-    return stop
+    rsp._timeout = timeout
+    try:
+        rsp.sock.sendall(RSP.frame(b"c"))
+        if rsp._byte() != b"+":
+            raise AssertionError("continue packet was not acknowledged")
+        stop = rsp.recv_reply()
+        rsp.sock.sendall(b"+")
+        return stop
+    except socket.timeout:
+        raise TimeoutError(
+            f"target did not stop within {timeout}s after continue"
+        ) from None
+    finally:
+        rsp.sock.settimeout(saved)
+        rsp._timeout = saved
 
 
 def attach_rsp(host: str, port: int, *, stop: bool = True) -> RSP:

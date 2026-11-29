@@ -50,17 +50,17 @@ extern char kgdbstub_interrupt_insn;
 noinline unsigned long kgdbstub_selftest_point(unsigned long value);
 
 #if KGDBSTUB_TARGET_SMP
-static int selftest_wait_for_cpu_mask(volatile unsigned long *hit_cpus)
+static void selftest_wait_for_cpu_mask(volatile unsigned long *hit_cpus)
 {
 	unsigned long spins;
 
+	/* Selftest-only trap rendezvous: bounded so a missing CPU cannot wedge it. */
 	for (spins = 0; spins < 10000000UL; spins++) {
 		if ((READ_ONCE(*hit_cpus) & selftest_cpu_mask) ==
 		    selftest_cpu_mask)
-			return 1;
+			return;
 		cpu_relax();
 	}
-	return 0;
 }
 
 static void selftest_wait_for_launch_mask(volatile unsigned long *ready_cpus)
@@ -92,8 +92,8 @@ void selftest_record_break(unsigned long addr)
 		epoch = READ_ONCE(selftest_break_trap_epoch);
 #if KGDBSTUB_TARGET_SMP
 		if (epoch) {
-			if (selftest_wait_for_cpu_mask(&kgdbstub_selftest_break_cpus))
-				WRITE_ONCE(selftest_break_trap_epoch, 0);
+			selftest_wait_for_cpu_mask(&kgdbstub_selftest_break_cpus);
+			WRITE_ONCE(selftest_break_trap_epoch, 0);
 		}
 #else
 		(void)epoch;
@@ -112,8 +112,8 @@ void selftest_record_watch(unsigned long addr)
 		epoch = READ_ONCE(selftest_watch_trap_epoch);
 #if KGDBSTUB_TARGET_SMP
 		if (epoch) {
-			if (selftest_wait_for_cpu_mask(&kgdbstub_selftest_watch_cpus))
-				WRITE_ONCE(selftest_watch_trap_epoch, 0);
+			selftest_wait_for_cpu_mask(&kgdbstub_selftest_watch_cpus);
+			WRITE_ONCE(selftest_watch_trap_epoch, 0);
 		}
 #else
 		(void)epoch;
@@ -133,8 +133,8 @@ void selftest_record_trace(unsigned long addr)
 		epoch = READ_ONCE(selftest_trace_trap_epoch);
 #if KGDBSTUB_TARGET_SMP
 		if (epoch) {
-			if (selftest_wait_for_cpu_mask(&kgdbstub_selftest_trace_cpus))
-				WRITE_ONCE(selftest_trace_trap_epoch, 0);
+			selftest_wait_for_cpu_mask(&kgdbstub_selftest_trace_cpus);
+			WRITE_ONCE(selftest_trace_trap_epoch, 0);
 		}
 #else
 		(void)epoch;

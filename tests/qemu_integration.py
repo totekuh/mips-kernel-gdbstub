@@ -9,6 +9,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -53,7 +54,8 @@ KERNEL_FAILURE_RE = re.compile(
     rb"(?:Kernel panic|BUG:|WARNING:|\bOops\b|Unable to handle kernel|"
     rb"Kernel bug detected|Call Trace:|"
     rb"---\[ end trace|cut here|soft lockup|hard LOCKUP|rcu[^\n]*detected stall|"
-    rb"hung task|blocked for more than|kgdbstub: failed|target did not resume)",
+    rb"hung task|blocked for more than|kgdbstub: failed|target did not resume|"
+    rb"kgdbstub: module insertion error)",
     re.IGNORECASE,
 )
 
@@ -62,6 +64,31 @@ def free_port() -> int:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         return int(listener.getsockname()[1])
+
+
+def _diagnose_load_failure(data: bytes) -> str:
+    """Extract which init stage failed from guest log."""
+    text = data.decode(errors="replace")
+    stages = [
+        (b"kgdbstub: target=", "target_validate"),
+        (b"kgdbstub: vectors hooked", "trap_hook_init"),
+        (b"kgdbstub: trace armed", "trace_init"),
+        (b"kgdbstub: selftest point=", "selftest_start"),
+        (b"kgdbstub: listening on TCP", "gdb_server_start"),
+    ]
+    last_passed = "none"
+    for marker, name in stages:
+        if marker in data:
+            last_passed = name
+    next_stage_idx = [i for i, (m, _) in enumerate(stages) if m in data]
+    failed_stage = "unknown"
+    if next_stage_idx:
+        highest = max(next_stage_idx)
+        if highest + 1 < len(stages):
+            failed_stage = stages[highest + 1][1]
+        else:
+            failed_stage = "after " + stages[highest][1]
+    return f"last passed: {last_passed}, likely failed: {failed_stage}"
 
 
 def wait_for_guest(
@@ -75,10 +102,16 @@ def wait_for_guest(
                 f"QEMU exited with {process.returncode}\n{log.read_text(errors='replace')[-8000:]}"
             )
         last = log.read_bytes()
+        if len(last) > 1_000_000 and b"QEMU_KGDBSTUB_READY" not in last:
+            raise RuntimeError(
+                f"guest log exceeded 1MB without READY marker — boot is stuck\n"
+                f"{last[-8000:].decode(errors='replace')}"
+            )
         failed = re.search(rb"QEMU_KGDBSTUB_(?:OPEN|READ|LOAD)_FAILED", last)
         if failed:
+            diag = _diagnose_load_failure(last)
             raise RuntimeError(
-                f"guest module loader failed: {failed.group().decode()}\n"
+                f"guest module loader failed: {failed.group().decode()} ({diag})\n"
                 f"{last[-8000:].decode(errors='replace')}"
             )
         match = SELFTEST_RE.search(last)
@@ -90,13 +123,17 @@ def wait_for_guest(
 
 def wait_for_port(port: int, timeout: float) -> None:
     deadline = time.monotonic() + timeout
+    last_error: OSError | None = None
     while time.monotonic() < deadline:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
                 return
-        except OSError:
+        except OSError as exc:
+            last_error = exc
             time.sleep(0.1)
-    raise TimeoutError(f"GDB port {port} did not open")
+    raise TimeoutError(
+        f"GDB port {port} did not open within {timeout}s (last: {last_error})"
+    )
 
 
 def smp_selftest_addresses(log: Path) -> tuple[int, ...]:
@@ -201,20 +238,26 @@ def run_unresponsive_timeout(
 
     deadline = time.monotonic() + 2.0
     recovered: RSP | None = None
+    attempts = 0
     while time.monotonic() < deadline:
+        attempts += 1
         try:
             recovered = RSP(host, port, timeout=0.5)
             if "PacketSize=fff" in recovered.send("qSupported"):
                 break
+            print(f"  timeout recovery attempt {attempts}: connected but negotiation failed")
             recovered.close()
             recovered = None
-        except OSError:
+        except OSError as exc:
+            print(f"  timeout recovery attempt {attempts}: {exc}")
             if recovered:
                 recovered.close()
                 recovered = None
             time.sleep(0.05)
     if recovered is None:
-        raise AssertionError("stub did not accept a client after timeout")
+        raise AssertionError(
+            f"stub did not accept a client after timeout ({attempts} attempts in 2s)"
+        )
     try:
         restored = read_word(recovered, point, endian)
         if restored != original:
@@ -564,6 +607,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                 point, watch, memory = wait_for_guest(
                     log, process, args.boot_timeout
                 )
+                assert_guest_log(log, [])
                 if args.trace_test == "nohit":
                     data = wait_for_log_marker(
                         log,
@@ -596,9 +640,11 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     return
                 wait_for_port(port, 10)
                 if args.trace_test == "timeout":
+                    assert_guest_log(log, [])
                     run_unresponsive_timeout(
                         "127.0.0.1", port, int(point, 0), args.endian
                     )
+                    assert_guest_log(log, [])
                     data = wait_for_log_marker(
                         log,
                         process,
@@ -644,6 +690,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         trace_selftest_addresses(log)
                     )
                     trace_address = trace_armed_address(log)
+                    assert_guest_log(log, [])
                     trigger_trace_collision(
                         "127.0.0.1",
                         port,
@@ -680,6 +727,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         trace_selftest_addresses(log)
                     )
                     trace_address = trace_armed_address(log)
+                    assert_guest_log(log, [])
                     trigger_trace_collision(
                         "127.0.0.1",
                         port,
@@ -742,6 +790,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
                         args.endian,
                     )
+                    assert_guest_log(log, [])
                 subprocess.run(
                     [
                         os.fspath(Path(__file__).with_name("rsp_smoke.py")),
@@ -751,10 +800,12 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     check=True,
                     timeout=30,
                 )
+                assert_guest_log(log, [])
                 run_gdb(
                     gdb, "127.0.0.1", port, point, memory, args.endian,
                     args.gdb_timeout
                 )
+                assert_guest_log(log, [])
                 wp_ok = run_gdb_watchpoint(
                     gdb, "127.0.0.1", port, watch, args.endian, args.gdb_timeout
                 )
@@ -763,7 +814,9 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         "hardware watchpoint insertion failed unexpectedly; "
                         "pass --expect-watchpoint-skip if this QEMU model lacks IRW bits"
                     )
+                assert_guest_log(log, [])
                 run_rsp_interrupt("127.0.0.1", port)
+                assert_guest_log(log, [])
                 if args.mcp_python:
                     run_mcp(
                         args.mcp_python,

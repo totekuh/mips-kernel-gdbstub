@@ -416,7 +416,7 @@ static int trace_capture(struct pt_regs *regs, unsigned long addr,
 {
 	struct trace_record *record;
 	unsigned long flags;
-	unsigned long trap_status = regs->cp0_status;
+	unsigned long trap_status = read_c0_status();
 
 	record = &trace_ring[sequence % TRACE_RING_CAPACITY];
 	spin_lock_irqsave(&trace_ring_lock, flags);
@@ -658,10 +658,8 @@ int trace_cleanup(void)
 	flush_deferred_insns();
 	if (atomic_read(&trace_state) == TRACE_FAILED) {
 		ret = insn_write(trace_addr, (u32)trace_saved_insn);
-		if (!ret) {
-			flush_insn(trace_addr);
+		if (!ret)
 			atomic_set(&trace_state, TRACE_COMPLETE);
-		}
 	}
 	if (trace_restore_thread) {
 		kthread_stop(trace_restore_thread);
