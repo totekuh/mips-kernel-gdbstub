@@ -106,6 +106,7 @@ qemu-test: qemu-image
 	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
 		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
 		--endian "$(TARGET_ENDIAN)" \
+		--expect-watchpoint-skip \
 		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)"
 	@for trace_test in ordinary branch multishot nohit timeout; do \
 		$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \

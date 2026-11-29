@@ -20,10 +20,10 @@ class VerifyModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             data = b"boring artifact"
-            (root / "module.ko").write_bytes(data)
+            (root / "kgdbstub.ko").write_bytes(data)
             digest = hashlib.sha256(data).hexdigest()
             (root / "SHA256SUMS").write_text(
-                f"{digest}  module.ko\n", encoding="ascii"
+                f"{digest}  kgdbstub.ko\n", encoding="ascii"
             )
             verify_hashes(root)
 
@@ -71,10 +71,10 @@ class VerifyModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             data = b"binary artifact"
-            (root / "module.ko").write_bytes(data)
+            (root / "kgdbstub.ko").write_bytes(data)
             digest = hashlib.sha256(data).hexdigest()
             (root / "SHA256SUMS").write_text(
-                f"{digest} *module.ko\n", encoding="ascii"
+                f"{digest} *kgdbstub.ko\n", encoding="ascii"
             )
             verify_hashes(root)
 
@@ -141,6 +141,25 @@ Num: Value Size Type Bind Vis Ndx Name
             path = Path(temporary) / "exports.txt"
             path.write_text("printk\n# comment\nprobe_kernel_read\n", encoding="ascii")
             self.assertEqual(required_exports(path), {"printk", "probe_kernel_read"})
+
+    def test_hash_manifest_rejects_empty_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "SHA256SUMS").write_text("", encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "does not list kgdbstub.ko"):
+                verify_hashes(root)
+
+    def test_hash_manifest_rejects_missing_module(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = b"some buildinfo"
+            (root / "BUILDINFO").write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            (root / "SHA256SUMS").write_text(
+                f"{digest}  BUILDINFO\n", encoding="ascii"
+            )
+            with self.assertRaisesRegex(ValueError, "does not list kgdbstub.ko"):
+                verify_hashes(root)
 
     def test_command_runs_subprocess(self) -> None:
         output = command("echo", "hello")

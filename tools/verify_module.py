@@ -19,6 +19,7 @@ def verify_hashes(directory: Path) -> None:
     manifest = directory / "SHA256SUMS"
     if not manifest.is_file():
         raise ValueError(f"missing checksum manifest: {manifest}")
+    checked: set[str] = set()
     for line_number, raw_line in enumerate(
         manifest.read_text(encoding="ascii").splitlines(), start=1
     ):
@@ -33,6 +34,9 @@ def verify_hashes(directory: Path) -> None:
         actual = hashlib.sha256(artifact.read_bytes()).hexdigest()
         if actual != fields[0].lower():
             raise ValueError(f"checksum mismatch: {artifact}")
+        checked.add(relative)
+    if "kgdbstub.ko" not in checked:
+        raise ValueError(f"SHA256SUMS does not list kgdbstub.ko: {manifest}")
 
 
 def buildinfo(directory: Path) -> dict[str, str]:

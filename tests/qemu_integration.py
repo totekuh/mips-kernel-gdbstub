@@ -50,7 +50,8 @@ TIMEOUT_REPORT_RE = re.compile(
     re.DOTALL,
 )
 KERNEL_FAILURE_RE = re.compile(
-    rb"(?:Kernel panic|BUG:|WARNING:|Oops|Unable to handle kernel|"
+    rb"(?:Kernel panic|BUG:|WARNING:|\bOops\b|Unable to handle kernel|"
+    rb"Kernel bug detected|Call Trace:|"
     rb"---\[ end trace|cut here|soft lockup|hard LOCKUP|rcu[^\n]*stall|"
     rb"hung task|blocked for more than|kgdbstub: failed|target did not resume)",
     re.IGNORECASE,
@@ -320,9 +321,7 @@ def wait_for_load_error(
 
 def assert_guest_log(log: Path, required: list[str]) -> None:
     data = log.read_bytes()
-    marker = data.find(b"kgdbstub: target=")
-    module_log = data[marker:] if marker >= 0 else data
-    if failure := KERNEL_FAILURE_RE.search(module_log):
+    if failure := KERNEL_FAILURE_RE.search(data):
         raise AssertionError(
             f"dangerous guest log signature: {failure.group().decode()}\n"
             f"{data[-12000:].decode(errors='replace')}"
@@ -743,9 +742,14 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     gdb, "127.0.0.1", port, point, memory, args.endian,
                     args.gdb_timeout
                 )
-                run_gdb_watchpoint(
+                wp_ok = run_gdb_watchpoint(
                     gdb, "127.0.0.1", port, watch, args.endian, args.gdb_timeout
                 )
+                if not wp_ok and not args.expect_watchpoint_skip:
+                    raise RuntimeError(
+                        "hardware watchpoint insertion failed unexpectedly; "
+                        "pass --expect-watchpoint-skip if this QEMU model lacks IRW bits"
+                    )
                 run_rsp_interrupt("127.0.0.1", port)
                 if args.mcp_python:
                     run_mcp(
@@ -809,6 +813,11 @@ def main() -> None:
     parser.add_argument(
         "--expect-load-error",
         help="expect module insertion to fail and require this console substring",
+    )
+    parser.add_argument(
+        "--expect-watchpoint-skip",
+        action="store_true",
+        help="expect hardware watchpoint insertion to fail (QEMU model lacks IRW bits)",
     )
     args = parser.parse_args()
 

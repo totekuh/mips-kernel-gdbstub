@@ -84,6 +84,17 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.groups(), (b"c0012340", b"24820001"))
 
+    def test_kernel_failure_does_not_match_loops(self) -> None:
+        self.assertIsNone(KERNEL_FAILURE_RE.search(b"loops detected in scheduler"))
+
+    def test_kernel_failure_matches_mips_signatures(self) -> None:
+        for signature in (
+            b"Kernel bug detected[#1]:",
+            b"Call Trace:",
+        ):
+            with self.subTest(signature=signature):
+                self.assertIsNotNone(KERNEL_FAILURE_RE.search(signature))
+
     def test_trace_report_requires_restored_instruction(self) -> None:
         fields = parse_trace_report(
             b"QEMU_KGDBSTUB_TRACE_BEGIN\n"
