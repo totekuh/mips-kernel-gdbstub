@@ -1,4 +1,4 @@
-include .env
+include docker.mk
 
 TARGET ?= tplink-c20-v6
 TARGET_PROFILE := targets/$(TARGET)/target.mk
