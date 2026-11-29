@@ -49,7 +49,7 @@ BUILD_ARGS := \
 	--build-arg EXPECTED_VERMAGIC="$(EXPECTED_VERMAGIC)" \
 	--build-arg MODULE_PORT=$(MODULE_PORT)
 
-.PHONY: all build extract verify symbols clean help list-targets test qemu-image qemu-test qemu-stress qemu-mcp-test
+.PHONY: all build extract verify symbols clean help list-targets test e2e qemu-image qemu-test qemu-stress qemu-mcp-test
 
 all: extract
 
@@ -61,6 +61,7 @@ help:
 	@echo "make verify [TARGET=...]     — verify the existing artifact"
 	@echo "make test                    — run host-side unit tests"
 	@echo "make qemu-test [TARGET=...]  — emulated kernel/GDB regression"
+	@echo "make e2e                      — QEMU regression for all targets"
 	@echo "make qemu-stress [TARGET=...] — three cold-boot regression rounds"
 	@echo "make qemu-mcp-test MCP_PYTHON=... MCP_EXECUTABLE=... — include real MCP"
 	@echo "make symbols — compile ./kallsyms for GDB (or set KALLSYMS=...)"
@@ -121,6 +122,12 @@ qemu-test: qemu-image
 			--endian "$(TARGET_ENDIAN)" \
 			--expect-load-error "requires an SMP runtime"; \
 	fi
+
+e2e:
+	@for target in $$(ls -d targets/*/target.mk | sed 's|targets/||;s|/target.mk||'); do \
+		echo "=== e2e: $$target ===" && \
+		$(MAKE) qemu-test TARGET="$$target" || exit; \
+	done
 
 qemu-stress: qemu-image
 	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
