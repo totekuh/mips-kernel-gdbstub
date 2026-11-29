@@ -1,8 +1,11 @@
 # mips-kernel-gdbstub
 
-A kernel-mode GDB Remote Serial Protocol stub for MIPS32r2 routers. It builds
-a target-specific `.ko`; how that module reaches or is managed on the device is
-deliberately outside this project.
+[![CI](https://github.com/totekuh/mips-kernel-gdbstub/actions/workflows/ci.yml/badge.svg)](https://github.com/totekuh/mips-kernel-gdbstub/actions)
+[![License](https://img.shields.io/github/license/totekuh/mips-kernel-gdbstub)](LICENSE)
+
+Loadable MIPS32r2 kernel module implementing a GDB Remote Serial Protocol stub
+over TCP. Builds per-target `.ko` artifacts inside Docker with pinned
+toolchains. Runs on real consumer routers. No authentication — lab use only.
 
 ## Supported targets
 
@@ -35,6 +38,22 @@ set mipsfpu none
 target remote ROUTER_IP:4447
 ```
 
+## Testing
+
+```sh
+make test                      # 101 host-side unit tests
+make verify-formal             # 48 Spin + CBMC formal proofs
+make e2e                       # 3-target QEMU regression (all kernels)
+make qemu-test                 # QEMU regression for current TARGET
+```
+
+The test suite covers:
+
+- **Unit tests** — RSP framing, trace report parsing, kernel failure detection, module verification
+- **Formal verification** — Spin models for SMP concurrency (trap ownership, shutdown, non-owner step, allow_atomic, resume failure, watchpoint livelock, seqcount barriers) and CBMC harnesses for instruction decoding (branch decoder, control step, breakpoint table, EPC validation, trace init)
+- **QEMU e2e** — cold-boot integration with real GDB, RSP protocol edge cases, software breakpoints, hardware watchpoints, SMP collision, single-step across all branch types, trace mode, timeout recovery, parameter validation
+- **Live-stub RSP** — 40+ protocol assertions covering register, memory, breakpoint, watchpoint, resume, and error paths
+
 ## Documentation
 
 | Guide | Description |
@@ -46,6 +65,10 @@ target remote ROUTER_IP:4447
 | [Design](docs/design.md) | Exception hooking, breakpoints, single-step, SMP collision, hardware watchpoints |
 | [Testing](docs/testing.md) | Test contract, QEMU regression, MCP validation, live hardware qualification |
 
+## CI
+
+On every push: unit tests with 80% coverage gate, formal verification (Spin + CBMC), and Docker build matrix for all 3 targets. On tag push `v*`: GitHub release with `.ko` + SHA256SUMS + BUILDINFO for each target.
+
 ## License
 
-GPL v2 — see [LICENSE](LICENSE).
+GPL-2.0-only — see [LICENSE](LICENSE).
