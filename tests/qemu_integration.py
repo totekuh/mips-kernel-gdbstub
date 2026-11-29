@@ -9,6 +9,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -1006,7 +1007,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         args.endian,
                     )
                     assert_guest_log(log, [])
-                subprocess.run(
+                smoke = subprocess.run(
                     [
                         os.fspath(Path(__file__).with_name("rsp_smoke.py")),
                         "--host",
@@ -1016,9 +1017,17 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         "--break-base",
                         memory,
                     ],
-                    check=True,
+                    capture_output=True,
+                    text=True,
                     timeout=30,
                 )
+                if smoke.stdout:
+                    print(smoke.stdout, end="")
+                if smoke.returncode != 0:
+                    print(smoke.stderr, end="", file=sys.stderr)
+                    raise subprocess.CalledProcessError(
+                        smoke.returncode, smoke.args, smoke.stdout, smoke.stderr
+                    )
                 assert_guest_log(log, [])
                 run_gdb(gdb, "127.0.0.1", port, point, memory, args.endian, args.gdb_timeout)
                 assert_guest_log(log, [])
