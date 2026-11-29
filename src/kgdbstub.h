@@ -149,6 +149,18 @@ unsigned long kgdbstub_trace_test_ordinary(unsigned long value);
 unsigned long kgdbstub_trace_test_branch(unsigned long value);
 void kgdbstub_trace_resume(void);
 
+/* Branch decoder and control-step coverage targets in trap_entry.S */
+int kgdbstub_test_bltz(long value);
+int kgdbstub_test_bgez(long value);
+int kgdbstub_test_beq(long value);
+int kgdbstub_test_bne(long value);
+int kgdbstub_test_blez(long value);
+int kgdbstub_test_bgtz(long value);
+int kgdbstub_test_j(void);
+int kgdbstub_test_jal(void);
+int kgdbstub_test_jr_nop(void);
+int kgdbstub_test_jalr_nop(void);
+
 /* ---- gdb_stub.c ---- */
 int  gdb_server_start(int port);
 void gdb_server_stop(void);

@@ -41,6 +41,14 @@ TRACE_ARM_RE = re.compile(
 	rb"kgdbstub: (?:one-shot )?trace armed addr=([0-9a-fA-F]+) "
 	rb"insn=([0-9a-fA-F]+)"
 )
+BRANCH_TEST_RE = re.compile(
+    rb"kgdbstub: branch_tests "
+    rb"bltz=([0-9a-fA-F]+) bgez=([0-9a-fA-F]+) "
+    rb"beq=([0-9a-fA-F]+) bne=([0-9a-fA-F]+) "
+    rb"blez=([0-9a-fA-F]+) bgtz=([0-9a-fA-F]+) "
+    rb"j=([0-9a-fA-F]+) jal=([0-9a-fA-F]+) "
+    rb"jr_nop=([0-9a-fA-F]+) jalr_nop=([0-9a-fA-F]+)"
+)
 TRACE_REPORT_RE = re.compile(
     rb"QEMU_KGDBSTUB_TRACE_BEGIN\r?\n(.*?)"
     rb"QEMU_KGDBSTUB_TRACE_END",
@@ -164,6 +172,17 @@ def trace_armed_address(log: Path) -> int:
     if not match:
         raise AssertionError("guest log lacks the armed trace address")
     return int(match.group(1), 16)
+
+
+def branch_test_addresses(log: Path) -> dict[str, int] | None:
+    match = BRANCH_TEST_RE.search(log.read_bytes())
+    if not match:
+        return None
+    names = [
+        "bltz", "bgez", "beq", "bne", "blez", "bgtz",
+        "j", "jal", "jr_nop", "jalr_nop",
+    ]
+    return {name: int(group, 16) for name, group in zip(names, match.groups())}
 
 
 def wait_for_log_marker(
@@ -629,6 +648,65 @@ def run_rsp_stopped_tests(host: str, port: int, point: str, endian: str) -> None
     print("RSP stopped-target protocol edge cases: PASS")
 
 
+def run_rsp_stepi_branches(
+    host: str, port: int, addrs: dict[str, int], endian: str
+) -> None:
+    """Stepi through each branch/control-step target to exercise compute_next_pc
+    and emulate_control_step."""
+    targets = ["bltz", "bgez", "beq", "bne", "blez", "bgtz",
+               "j", "jal", "jr_nop", "jalr_nop"]
+    tested = 0
+    for name in targets:
+        addr = addrs.get(name)
+        if not addr:
+            continue
+        rsp = RSP(host, port, timeout=10.0)
+        try:
+            if "PacketSize=fff" not in rsp.send("qSupported"):
+                raise AssertionError(f"stepi-{name}: negotiation failed")
+            stop = rsp.send("?")
+            if not stop.startswith("T"):
+                raise AssertionError(f"stepi-{name}: no initial stop: {stop!r}")
+            if rsp.send(f"Z0,{addr:x},4") != "OK":
+                raise AssertionError(f"stepi-{name}: breakpoint set failed")
+            rsp.sock.sendall(RSP.frame(b"c"))
+            if rsp._byte() != b"+":
+                raise AssertionError(f"stepi-{name}: continue ack failed")
+            stop = rsp.recv_reply()
+            rsp.sock.sendall(b"+")
+            if not stop.startswith("T05"):
+                raise AssertionError(f"stepi-{name}: BP stop was {stop!r}")
+            pc_hex = rsp.send("p25")
+            pc = int.from_bytes(bytes.fromhex(pc_hex), byteorder=endian)
+            if pc != addr:
+                raise AssertionError(
+                    f"stepi-{name}: stopped at {pc:#x}, expected {addr:#x}"
+                )
+            rsp.sock.sendall(RSP.frame(b"s"))
+            if rsp._byte() != b"+":
+                raise AssertionError(f"stepi-{name}: step ack failed")
+            stop = rsp.recv_reply()
+            rsp.sock.sendall(b"+")
+            if not stop.startswith("T05"):
+                raise AssertionError(f"stepi-{name}: step stop was {stop!r}")
+            pc2_hex = rsp.send("p25")
+            pc2 = int.from_bytes(bytes.fromhex(pc2_hex), byteorder=endian)
+            if pc2 == addr:
+                raise AssertionError(
+                    f"stepi-{name}: PC did not advance from {addr:#x}"
+                )
+            if rsp.send(f"z0,{addr:x},4") != "OK":
+                raise AssertionError(f"stepi-{name}: breakpoint remove failed")
+            if rsp.send("D") != "OK":
+                raise AssertionError(f"stepi-{name}: detach failed")
+            tested += 1
+        finally:
+            rsp.close()
+    if not tested:
+        raise AssertionError("no branch test targets found in guest log")
+    print(f"RSP stepi branch decoder: PASS ({tested} targets)")
+
+
 def run_mcp(
     python: str,
     executable: str,
@@ -951,6 +1029,12 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     "127.0.0.1", port, point, args.endian
                 )
                 assert_guest_log(log, [])
+                branch_addrs = branch_test_addresses(log)
+                if branch_addrs:
+                    run_rsp_stepi_branches(
+                        "127.0.0.1", port, branch_addrs, args.endian
+                    )
+                    assert_guest_log(log, [])
                 if args.mcp_python:
                     run_mcp(
                         args.mcp_python,

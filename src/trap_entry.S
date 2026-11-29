@@ -154,3 +154,170 @@
 	jr k0
 	 mtc0 k1, CP0_STATUS
 	END(kgdbstub_trace_resume)
+
+/* ---- Branch decoder coverage targets for stepi regression ---- */
+
+/* BLTZ: branch if rs < 0 */
+	.align 2
+	LEAF(kgdbstub_test_bltz)
+	.set push
+	.set noreorder
+	bltz a0, 1f
+	 nop
+	li v0, 0
+	jr ra
+	 nop
+1:
+	li v0, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_test_bltz)
+
+/* BGEZ: branch if rs >= 0 */
+	.align 2
+	LEAF(kgdbstub_test_bgez)
+	.set push
+	.set noreorder
+	bgez a0, 1f
+	 nop
+	li v0, 0
+	jr ra
+	 nop
+1:
+	li v0, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_test_bgez)
+
+/* BEQ: branch if rs == rt */
+	.align 2
+	LEAF(kgdbstub_test_beq)
+	.set push
+	.set noreorder
+	beq a0, zero, 1f
+	 nop
+	li v0, 0
+	jr ra
+	 nop
+1:
+	li v0, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_test_beq)
+
+/* BNE: branch if rs != rt */
+	.align 2
+	LEAF(kgdbstub_test_bne)
+	.set push
+	.set noreorder
+	bne a0, zero, 1f
+	 nop
+	li v0, 0
+	jr ra
+	 nop
+1:
+	li v0, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_test_bne)
+
+/* BLEZ: branch if rs <= 0 */
+	.align 2
+	LEAF(kgdbstub_test_blez)
+	.set push
+	.set noreorder
+	blez a0, 1f
+	 nop
+	li v0, 0
+	jr ra
+	 nop
+1:
+	li v0, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_test_blez)
+
+/* BGTZ: branch if rs > 0 */
+	.align 2
+	LEAF(kgdbstub_test_bgtz)
+	.set push
+	.set noreorder
+	bgtz a0, 1f
+	 nop
+	li v0, 0
+	jr ra
+	 nop
+1:
+	li v0, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_test_bgtz)
+
+/* J: unconditional jump */
+	.align 2
+	LEAF(kgdbstub_test_j)
+	.set push
+	.set noreorder
+	j 1f
+	 nop
+	li v0, 0
+	jr ra
+	 nop
+1:
+	li v0, 1
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_test_j)
+
+/* JAL: jump and link (saves/restores ra around the call) */
+	.align 2
+	LEAF(kgdbstub_test_jal)
+	.set push
+	.set noreorder
+	move v1, ra
+	jal 1f
+	 nop
+	move ra, v1
+	jr ra
+	 nop
+1:
+	li v0, 1
+	jr v1
+	 nop
+	.set pop
+	END(kgdbstub_test_jal)
+
+/* JR+NOP: emulate_control_step target (register indirect jump, NOP delay) */
+	.align 2
+	LEAF(kgdbstub_test_jr_nop)
+	.set push
+	.set noreorder
+	jr ra
+	 nop
+	.set pop
+	END(kgdbstub_test_jr_nop)
+
+/* JALR+NOP: emulate_control_step target (jump-and-link register, NOP delay) */
+	.align 2
+	LEAF(kgdbstub_test_jalr_nop)
+	.set push
+	.set noreorder
+	move v1, ra
+	la t0, 1f
+	jalr t0
+	 nop
+	move ra, v1
+	jr ra
+	 nop
+1:
+	jr v1
+	 nop
+	.set pop
+	END(kgdbstub_test_jalr_nop)

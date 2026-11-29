@@ -263,6 +263,23 @@ CBMC_CHECKS = [
         "defines": ["BUGGY"],
         "expect": "fail",
     },
+    {
+        "name": "branch_decoder",
+        "desc": "compute_next_pc branch decoder completeness",
+        "file": "harness_branch_decoder.c",
+        "unwind": 4,
+        "object_bits": 8,
+        "expect": "pass",
+    },
+    {
+        "name": "branch_decoder_buggy",
+        "desc": "branch decoder WITHOUT BLEZL/BGTZL (regression)",
+        "file": "harness_branch_decoder.c",
+        "unwind": 4,
+        "object_bits": 8,
+        "defines": ["BUGGY"],
+        "expect": "fail",
+    },
 ]
 
 

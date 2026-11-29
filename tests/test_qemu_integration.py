@@ -3,12 +3,14 @@ from __future__ import annotations
 import unittest
 
 from qemu_integration import (
+    BRANCH_TEST_RE,
     KERNEL_FAILURE_RE,
     SELFTEST_RE,
     SMP_SELFTEST_RE,
     TRACE_ARM_RE,
     TRACE_SELFTEST_RE,
     _diagnose_load_failure,
+    branch_test_addresses,
     parse_timeout_report,
     parse_trace_report,
     validate_trace_report,
@@ -326,6 +328,51 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertIsNone(
             KERNEL_FAILURE_RE.search(b"hung_task_timeout_secs = 120")
         )
+
+    def test_branch_test_addresses_parsed(self) -> None:
+        from pathlib import Path
+        import tempfile
+
+        log_data = (
+            b"kgdbstub: branch_tests "
+            b"bltz=c0010000 bgez=c0010020 beq=c0010040 bne=c0010060 "
+            b"blez=c0010080 bgtz=c00100a0 j=c00100c0 jal=c00100e0 "
+            b"jr_nop=c0010100 jalr_nop=c0010120\n"
+        )
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            tmp.write(log_data)
+            tmp_path = Path(tmp.name)
+        try:
+            addrs = branch_test_addresses(tmp_path)
+            self.assertIsNotNone(addrs)
+            self.assertEqual(addrs["bltz"], 0xC0010000)
+            self.assertEqual(addrs["jalr_nop"], 0xC0010120)
+            self.assertEqual(len(addrs), 10)
+        finally:
+            tmp_path.unlink()
+
+    def test_branch_test_addresses_missing(self) -> None:
+        from pathlib import Path
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            tmp.write(b"kgdbstub: selftest point=c0010000\n")
+            tmp_path = Path(tmp.name)
+        try:
+            self.assertIsNone(branch_test_addresses(tmp_path))
+        finally:
+            tmp_path.unlink()
+
+    def test_branch_test_regex_matches_hex_addresses(self) -> None:
+        match = BRANCH_TEST_RE.search(
+            b"kgdbstub: branch_tests "
+            b"bltz=DEADBEEF bgez=12345678 beq=aabbccdd bne=11223344 "
+            b"blez=55667788 bgtz=99aabbcc j=ddeeff00 jal=00112233 "
+            b"jr_nop=44556677 jalr_nop=8899aabb"
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(1), b"DEADBEEF")
+        self.assertEqual(match.group(10), b"8899aabb")
 
 
 if __name__ == "__main__":

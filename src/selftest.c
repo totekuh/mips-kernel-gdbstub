@@ -49,6 +49,18 @@ volatile unsigned long kgdbstub_selftest_watch_release;
 extern char kgdbstub_interrupt_insn;
 noinline unsigned long kgdbstub_selftest_point(unsigned long value);
 
+/* Branch decoder / control-step coverage targets in trap_entry.S */
+extern int kgdbstub_test_bltz(long value);
+extern int kgdbstub_test_bgez(long value);
+extern int kgdbstub_test_beq(long value);
+extern int kgdbstub_test_bne(long value);
+extern int kgdbstub_test_blez(long value);
+extern int kgdbstub_test_bgtz(long value);
+extern int kgdbstub_test_j(void);
+extern int kgdbstub_test_jal(void);
+extern int kgdbstub_test_jr_nop(void);
+extern int kgdbstub_test_jalr_nop(void);
+
 #if KGDBSTUB_TARGET_SMP
 static void selftest_wait_for_cpu_mask(volatile unsigned long *hit_cpus)
 {
@@ -273,6 +285,17 @@ static int kgdbstub_selftest_thread(void *unused)
 		if (!point_done)
 			value = kgdbstub_selftest_point(value);
 
+		kgdbstub_test_bltz((long)value);
+		kgdbstub_test_bgez((long)value);
+		kgdbstub_test_beq((long)value);
+		kgdbstub_test_bne((long)value);
+		kgdbstub_test_blez((long)value);
+		kgdbstub_test_bgtz((long)value);
+		kgdbstub_test_j();
+		kgdbstub_test_jal();
+		kgdbstub_test_jr_nop();
+		kgdbstub_test_jalr_nop();
+
 		trace_epoch = READ_ONCE(kgdbstub_selftest_trace_epoch);
 		if (trace_epoch && trace_epoch != seen_trace) {
 			worker_cpu = smp_processor_id();
@@ -469,6 +492,16 @@ int selftest_start(void)
 	       &kgdbstub_selftest_trace_ready,
 	       &kgdbstub_selftest_watch_cpus, &kgdbstub_selftest_watch_epoch,
 	       &kgdbstub_selftest_watch_ready);
+	printk(KERN_INFO
+	       "kgdbstub: branch_tests "
+	       "bltz=%p bgez=%p beq=%p bne=%p "
+	       "blez=%p bgtz=%p j=%p jal=%p "
+	       "jr_nop=%p jalr_nop=%p\n",
+	       kgdbstub_test_bltz, kgdbstub_test_bgez,
+	       kgdbstub_test_beq, kgdbstub_test_bne,
+	       kgdbstub_test_blez, kgdbstub_test_bgtz,
+	       kgdbstub_test_j, kgdbstub_test_jal,
+	       kgdbstub_test_jr_nop, kgdbstub_test_jalr_nop);
 	return 0;
 
 out_workers:
