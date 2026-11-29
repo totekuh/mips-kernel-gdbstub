@@ -603,7 +603,14 @@ static void handle_breakpoint(const char *pkt)
 			hwwp_remove(addr, type == 2 ? 1 : type == 3 ? 2 : 3);
 	if (!insert && ret == -ENOENT)
 		ret = 0;
-	rsp_reply(ret ? "E01" : "OK");
+	if (ret == -ENOSPC)
+		rsp_reply("E1C");
+	else if (ret == -EBUSY)
+		rsp_reply("E10");
+	else if (ret == -EOPNOTSUPP)
+		rsp_reply("E5F");
+	else
+		rsp_reply(ret ? "E01" : "OK");
 }
 
 static void claim_cleanup_resume(void)

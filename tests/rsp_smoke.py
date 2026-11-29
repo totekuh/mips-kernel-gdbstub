@@ -213,8 +213,8 @@ def main() -> None:
                 expect(rsp.send(f"Z0,{address:x},4"), "OK", "breakpoint capacity")
             expect(
                 rsp.send(f"Z0,{addresses[64]:x},4"),
-                "E01",
-                "breakpoint capacity limit",
+                "E1C",
+                "breakpoint capacity limit (ENOSPC)",
             )
             for address in addresses[:64]:
                 expect(rsp.send(f"z0,{address:x},4"), "OK", "breakpoint cleanup")

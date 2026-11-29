@@ -92,7 +92,7 @@ int target_validate(void);
 
 /* ---- breakpoints.c ---- */
 #define MAX_BREAKPOINTS 64
-#define MIPS_BREAK_INSN 0x0005000d  /* BREAK 5 — distinguishable from BREAK 0 */
+#define MIPS_BREAK_INSN 0x0005000d  /* break 5,0 — code[25:16]=5; not GAS 'break 5' (0x14d) */
 
 int  bp_init(void);
 void bp_cleanup(void);

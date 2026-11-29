@@ -69,9 +69,17 @@ static void write_text(long descriptor, const char *text)
 
 	while (offset < length) {
 		size_t chunk = length - offset;
+		size_t i;
 
-		if (chunk > 900)
+		if (chunk > 900) {
 			chunk = 900;
+			for (i = chunk; i > 0; i--) {
+				if (text[offset + i - 1] == '\n') {
+					chunk = i;
+					break;
+				}
+			}
+		}
 		if (syscall3(SYS_WRITE, descriptor, (long)(text + offset), chunk) < 0)
 			break;
 		offset += chunk;
@@ -246,33 +254,41 @@ void _start(void)
 		unload_module("QEMU_KGDBSTUB_TRACE_UNLOAD_BEFORE_HIT\n");
 		goto idle;
 	}
-	while (trace_mode == 4) {
-		if (read_status_report("/proc/kgdbstub_timeout") &&
-		    text_contains(status_report, "record_valid: 1")) {
-			say("QEMU_KGDBSTUB_TIMEOUT_BEGIN\n");
-			say(status_report);
-			say("QEMU_KGDBSTUB_TIMEOUT_END\n");
-			/* Let the host exercise late-resume and reconnect cleanup. */
-			delay(3, 0);
-			unload_module("QEMU_KGDBSTUB_TIMEOUT_UNLOAD\n");
-			goto idle;
+	if (trace_mode == 4) {
+		int polls;
+		for (polls = 0; polls < 600; polls++) {
+			if (read_status_report("/proc/kgdbstub_timeout") &&
+			    text_contains(status_report, "record_valid: 1")) {
+				say("QEMU_KGDBSTUB_TIMEOUT_BEGIN\n");
+				say(status_report);
+				say("QEMU_KGDBSTUB_TIMEOUT_END\n");
+				delay(3, 0);
+				unload_module("QEMU_KGDBSTUB_TIMEOUT_UNLOAD\n");
+				goto idle;
+			}
+			delay(0, 100000000);
 		}
-		delay(0, 100000000);
+		say("QEMU_KGDBSTUB_TIMEOUT_POLL_EXHAUSTED\n");
+		goto idle;
 	}
-	while (trace_mode == 1 || trace_mode == 2 || trace_mode == 5) {
-		if (read_status_report("/proc/kgdbstub_trace") &&
-		    text_contains(status_report, "state: complete")) {
-			/* Let the RSP server publish its disconnect printk first. */
-			delay(1, 0);
-			read_status_report("/proc/kgdbstub_trace");
-			say("QEMU_KGDBSTUB_TRACE_BEGIN\n");
-			say(status_report);
-			say("QEMU_KGDBSTUB_TRACE_END\n");
-			delay(2, 0);
-			unload_module("QEMU_KGDBSTUB_TRACE_UNLOAD_AFTER_HIT\n");
-			goto idle;
+	if (trace_mode == 1 || trace_mode == 2 || trace_mode == 5) {
+		int polls;
+		for (polls = 0; polls < 600; polls++) {
+			if (read_status_report("/proc/kgdbstub_trace") &&
+			    text_contains(status_report, "state: complete")) {
+				delay(1, 0);
+				read_status_report("/proc/kgdbstub_trace");
+				say("QEMU_KGDBSTUB_TRACE_BEGIN\n");
+				say(status_report);
+				say("QEMU_KGDBSTUB_TRACE_END\n");
+				delay(2, 0);
+				unload_module("QEMU_KGDBSTUB_TRACE_UNLOAD_AFTER_HIT\n");
+				goto idle;
+			}
+			delay(0, 100000000);
 		}
-		delay(0, 100000000);
+		say("QEMU_KGDBSTUB_TRACE_POLL_EXHAUSTED\n");
+		goto idle;
 	}
 
 idle:

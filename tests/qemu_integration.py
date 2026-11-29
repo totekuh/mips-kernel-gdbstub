@@ -61,6 +61,9 @@ KERNEL_FAILURE_RE = re.compile(
 
 
 def free_port() -> int:
+    # TOCTOU: port can be grabbed between close and QEMU bind.  QEMU's
+    # -netdev user accepts no pre-bound fd, so SO_REUSEADDR on the stub
+    # side is the only mitigation.  Retrying the whole boot is the fallback.
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         return int(listener.getsockname()[1])
@@ -127,7 +130,10 @@ def wait_for_port(port: int, timeout: float) -> None:
     while time.monotonic() < deadline:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-                return
+                pass
+            # Let the stub finish its accept/close cycle before the real client.
+            time.sleep(0.05)
+            return
         except OSError as exc:
             last_error = exc
             time.sleep(0.1)
@@ -151,6 +157,8 @@ def trace_selftest_addresses(log: Path) -> tuple[int, ...]:
 
 
 def trace_armed_address(log: Path) -> int:
+    # Caller must ensure the arm marker exists (wait_for_guest or
+    # wait_for_log_marker) before calling — this does a single read.
     match = TRACE_ARM_RE.search(log.read_bytes())
     if not match:
         raise AssertionError("guest log lacks the armed trace address")
@@ -191,6 +199,10 @@ def parse_trace_report(data: bytes) -> dict[str, str]:
         key, separator, value = raw_line.partition(b":")
         if separator:
             value = value.strip()
+            # Extract the leading scalar token only — printk from other
+            # contexts can interleave after the value on the same line
+            # (e.g. "1kgdbstub: GDB disconnected").  Keys are exact
+            # because each line is split on the first colon.
             scalar = re.match(
                 rb"(?:0x[0-9a-fA-F]+|-?[0-9]+|[A-Za-z_]+)", value
             )
@@ -525,6 +537,8 @@ def run_rsp_interrupt(host: str, port: int) -> None:
         rsp.sock.sendall(RSP.frame(b"c"))
         if rsp._byte() != b"+":
             raise AssertionError("continue packet was not acknowledged")
+        # Fixed delay: target must actually resume before Ctrl-C has meaning.
+        # No client-observable state to poll — the target is running silently.
         time.sleep(0.2)
         rsp.sock.sendall(b"\x03")
         stop = rsp.recv_reply()
