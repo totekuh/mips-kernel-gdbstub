@@ -48,7 +48,7 @@ async def exercise(args: argparse.Namespace) -> None:
     ):
         async with ClientSession(reader, writer) as mcp_session:
             initialized = await mcp_session.initialize()
-            if "gdb_wait_for_stop" not in initialized.instructions:
+            if not initialized.instructions or "gdb_wait_for_stop" not in initialized.instructions:
                 raise AssertionError("unexpected MCP server instructions")
             catalog = await mcp_session.list_tools()
             tool_names = {tool.name for tool in catalog.tools}
@@ -75,7 +75,7 @@ async def exercise(args: argparse.Namespace) -> None:
 
             async def call(operation: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 reply = await mcp_session.call_tool(name, arguments)
-                envelope = reply.structuredContent
+                envelope = getattr(reply, "structuredContent", None)
                 if reply.isError or not isinstance(envelope, dict):
                     raise AssertionError(f"{operation}: MCP transport error: {reply}")
                 if not envelope.get("ok"):

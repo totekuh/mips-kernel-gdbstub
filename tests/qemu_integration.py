@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from typing import Literal
 
 from rsp_smoke import RSP, expect
 from smp_collision import (
@@ -22,6 +23,8 @@ from smp_collision import (
     wait_word_mask,
     write_word,
 )
+
+ByteOrder = Literal["little", "big"]
 
 SELFTEST_RE = re.compile(
     rb"kgdbstub: selftest point=([0-9a-fA-F]+) watch=([0-9a-fA-F]+) "
@@ -126,7 +129,8 @@ def wait_for_guest(
             )
         match = SELFTEST_RE.search(last)
         if match and b"QEMU_KGDBSTUB_READY" in last:
-            return tuple("0x" + group.decode() for group in match.groups())
+            groups = match.groups()
+            return ("0x" + groups[0].decode(), "0x" + groups[1].decode(), "0x" + groups[2].decode())
         time.sleep(0.1)
     raise TimeoutError(f"guest did not become ready\n{last[-8000:].decode(errors='replace')}")
 
@@ -242,7 +246,7 @@ def parse_timeout_report(data: bytes) -> dict[str, str]:
     return fields
 
 
-def run_unresponsive_timeout(host: str, port: int, point: int, endian: str) -> None:
+def run_unresponsive_timeout(host: str, port: int, point: int, endian: ByteOrder) -> None:
     rsp = attach_rsp(host, port)
     try:
         original = read_word(rsp, point, endian)
@@ -307,7 +311,7 @@ def trigger_trace_collision(
     trace_address: int,
     expected_cpus: int,
     epoch: int,
-    endian: str,
+    endian: ByteOrder,
 ) -> None:
     rsp = attach_rsp(host, port, stop=False)
     try:
@@ -417,7 +421,7 @@ def run_gdb(
     port: int,
     point: str,
     memory: str,
-    endian: str,
+    endian: ByteOrder,
     timeout: float,
 ) -> None:
     commands = f"""
@@ -482,7 +486,7 @@ quit
 
 
 def run_gdb_watchpoint(
-    gdb: str, host: str, port: int, watch: str, endian: str, timeout: float
+    gdb: str, host: str, port: int, watch: str, endian: ByteOrder, timeout: float
 ) -> bool:
     commands = f"""
 set pagination off
@@ -564,7 +568,7 @@ def run_rsp_interrupt(host: str, port: int) -> None:
     print("RSP asynchronous Ctrl-C: PASS")
 
 
-def run_rsp_stopped_tests(host: str, port: int, point: str, endian: str) -> None:
+def run_rsp_stopped_tests(host: str, port: int, point: str, endian: ByteOrder) -> None:
     addr = int(point, 0)
     rsp = RSP(host, port, timeout=10.0)
     try:
@@ -659,7 +663,7 @@ def run_rsp_stopped_tests(host: str, port: int, point: str, endian: str) -> None
     print("RSP stopped-target protocol edge cases: PASS")
 
 
-def run_rsp_stepi_branches(host: str, port: int, addrs: dict[str, int], endian: str) -> None:
+def run_rsp_stepi_branches(host: str, port: int, addrs: dict[str, int], endian: ByteOrder) -> None:
     """Stepi through each branch/control-step target to exercise compute_next_pc
     and emulate_control_step."""
     targets = ["bltz", "bgez", "beq", "bne", "blez", "bgtz", "j", "jal", "jr_nop", "jalr_nop"]
@@ -720,7 +724,7 @@ def run_mcp(
     point: str,
     watch: str,
     memory: str,
-    endian: str,
+    endian: ByteOrder,
     timeout: float,
     *,
     skip_watchpoints: bool = True,

@@ -8,8 +8,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import Any
 
-SPIN_CHECKS = [
+Check = dict[str, Any]
+
+SPIN_CHECKS: list[Check] = [
     {
         "name": "trap_ownership",
         "desc": "trap ownership protocol (SMP, 4 CPUs)",
@@ -157,7 +160,7 @@ SPIN_CHECKS = [
     },
 ]
 
-CBMC_CHECKS = [
+CBMC_CHECKS: list[Check] = [
     {
         "name": "parse_hex",
         "desc": "parse_hex overflow",
@@ -488,7 +491,7 @@ def main():
     passed = 0
     failed = 0
 
-    checks = []
+    checks: list[tuple[str, Check]] = []
     if not args.cbmc_only:
         for c in SPIN_CHECKS:
             checks.append(("spin", c))

@@ -44,6 +44,7 @@ class QemuIntegrationTests(unittest.TestCase):
             b"kgdbstub: selftest point=c0010000 watch=c0020000 memory=c0030000 (test thread active)"
         )
         self.assertIsNotNone(match)
+        assert match is not None
         self.assertEqual(match.groups(), (b"c0010000", b"c0020000", b"c0030000"))
 
     def test_smp_selftest_controls_are_distinctly_parsed(self) -> None:
@@ -54,6 +55,7 @@ class QemuIntegrationTests(unittest.TestCase):
             b"watch_epoch=c0040010 watch_ready=c0040014"
         )
         self.assertIsNotNone(match)
+        assert match is not None
         self.assertEqual(
             match.groups(),
             (
@@ -71,15 +73,18 @@ class QemuIntegrationTests(unittest.TestCase):
             b"trace_cpus=c0050000 trace_epoch=c0050004 trace_ready=c0050008"
         )
         self.assertIsNotNone(match)
+        assert match is not None
         self.assertEqual(match.groups(), (b"c0050000", b"c0050004", b"c0050008"))
 
     def test_trace_arm_log_is_parsed(self) -> None:
         match = TRACE_ARM_RE.search(b"kgdbstub: one-shot trace armed addr=c0012340 insn=24820001")
         self.assertIsNotNone(match)
+        assert match is not None
         self.assertEqual(match.groups(), (b"c0012340", b"24820001"))
 
         match = TRACE_ARM_RE.search(b"kgdbstub: trace armed addr=c0012340 insn=24820001 count=4")
         self.assertIsNotNone(match)
+        assert match is not None
         self.assertEqual(match.groups(), (b"c0012340", b"24820001"))
 
     def test_kernel_failure_does_not_match_loops(self) -> None:
@@ -320,6 +325,7 @@ class QemuIntegrationTests(unittest.TestCase):
         try:
             addrs = branch_test_addresses(tmp_path)
             self.assertIsNotNone(addrs)
+            assert addrs is not None
             self.assertEqual(addrs["bltz"], 0xC0010000)
             self.assertEqual(addrs["jalr_nop"], 0xC0010120)
             self.assertEqual(len(addrs), 10)
@@ -346,6 +352,7 @@ class QemuIntegrationTests(unittest.TestCase):
             b"jr_nop=44556677 jalr_nop=8899aabb"
         )
         self.assertIsNotNone(match)
+        assert match is not None
         self.assertEqual(match.group(1), b"DEADBEEF")
         self.assertEqual(match.group(10), b"8899aabb")
 

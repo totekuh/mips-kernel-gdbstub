@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import socket
 import time
+from typing import Literal
 
 from rsp_smoke import RSP
 
+ByteOrder = Literal["little", "big"]
 
-def read_word(rsp: RSP, address: int, endian: str = "little") -> int:
+
+def read_word(rsp: RSP, address: int, endian: ByteOrder = "little") -> int:
     payload = rsp.send(f"m{address:x},4")
     if len(payload) != 8:
         raise AssertionError(f"short word read at {address:#x}: {payload!r}")
     return int.from_bytes(bytes.fromhex(payload), endian)
 
 
-def write_word(rsp: RSP, address: int, value: int, endian: str = "little") -> None:
+def write_word(rsp: RSP, address: int, value: int, endian: ByteOrder = "little") -> None:
     payload = int(value & 0xFFFFFFFF).to_bytes(4, endian).hex()
     if rsp.send(f"M{address:x},4:{payload}") != "OK":
         raise AssertionError(f"word write failed at {address:#x}")
@@ -26,7 +29,7 @@ def wait_word_mask(
     address: int,
     expected: int,
     timeout: float = 8.0,
-    endian: str = "little",
+    endian: ByteOrder = "little",
 ) -> int:
     deadline = time.monotonic() + timeout
     observed = 0
@@ -41,7 +44,7 @@ def wait_word_mask(
 
 
 def continue_to_stop(rsp: RSP, timeout: float = 15.0) -> str:
-    saved = rsp.sock.gettimeout()
+    saved = rsp.sock.gettimeout() or 5.0
     rsp.sock.settimeout(timeout)
     rsp._timeout = timeout
     try:
@@ -80,7 +83,7 @@ def run_smp_break_collision(
     ready_address: int,
     expected_cpus: int,
     epoch: int,
-    endian: str = "little",
+    endian: ByteOrder = "little",
 ) -> None:
     rsp = attach_rsp(host, port, stop=False)
     try:
@@ -118,7 +121,7 @@ def run_smp_watch_collisions(
     ready_address: int,
     expected_cpus: int,
     epoch: int,
-    endian: str = "little",
+    endian: ByteOrder = "little",
 ) -> None:
     for offset, (rsp_type, stop_kind) in enumerate(((2, "watch:"), (3, "rwatch:"), (4, "awatch:"))):
         rsp = attach_rsp(host, port, stop=False)
