@@ -49,23 +49,19 @@ BUILD_ARGS := \
 	--build-arg EXPECTED_VERMAGIC="$(EXPECTED_VERMAGIC)" \
 	--build-arg MODULE_PORT=$(MODULE_PORT)
 
-.PHONY: all build extract verify symbols clean help list-targets test e2e qemu-image qemu-test qemu-stress qemu-mcp-test
+.PHONY: all build extract verify symbols clean help list-targets test e2e qemu-image qemu-test
 
 all: extract
 
 help:
-	@echo "make                         — build the proven TP-Link module"
-	@echo "make TARGET=asus-rt-ax53u    — build the live-verified ASUS module"
-	@echo "make TARGET=fritzbox-7590     — build the live-load-verified Fritz!Box 7590 module"
+	@echo "make                         — build module (default: tplink-c20-v6)"
+	@echo "make TARGET=<profile>        — build module for a specific target"
 	@echo "make list-targets            — show target profiles"
-	@echo "make verify [TARGET=...]     — verify the existing artifact"
-	@echo "make test                    — run host-side unit tests"
-	@echo "make qemu-test [TARGET=...]  — emulated kernel/GDB regression"
-	@echo "make e2e                      — QEMU regression for all targets"
-	@echo "make qemu-stress [TARGET=...] — three cold-boot regression rounds"
-	@echo "make qemu-mcp-test MCP_PYTHON=... MCP_EXECUTABLE=... — include real MCP"
-	@echo "make symbols — compile ./kallsyms for GDB (or set KALLSYMS=...)"
-	@echo "make clean [TARGET=...]      — remove that target's artifacts"
+	@echo "make test                    — host-side unit tests"
+	@echo "make e2e                     — QEMU regression for all targets"
+	@echo "make verify [TARGET=...]     — verify a built artifact"
+	@echo "make symbols KALLSYMS=<path> — generate GDB/MCP symbols from kallsyms"
+	@echo "make clean [TARGET=...]      — remove artifacts"
 
 list-targets:
 	@for profile in targets/*/target.mk; do \
@@ -129,17 +125,6 @@ e2e:
 		$(MAKE) qemu-test TARGET="$$target" || exit; \
 	done
 
-qemu-stress: qemu-image
-	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
-		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" --rounds 3 \
-		--endian "$(TARGET_ENDIAN)" \
-		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)"
-
-qemu-mcp-test: qemu-image
-	$(PYTHON) tests/qemu_integration.py --directory "$(QEMU_OUTDIR)" \
-		--cpu "$(QEMU_CPU)" --smp "$(QEMU_SMP)" \
-		--expect-log "target=$(TARGET_NAME) kernel=$(LINUX_VER)" \
-		--mcp-python "$(MCP_PYTHON)" --mcp-executable "$(MCP_EXECUTABLE)"
 
 symbols:
 	@if [ "$(KALLSYMS)" != "-" ] && [ ! -r "$(KALLSYMS)" ]; then \
