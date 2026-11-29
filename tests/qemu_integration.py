@@ -305,6 +305,7 @@ def wait_for_load_error(
                     f"module load failed for the wrong reason\n"
                     f"{data[-8000:].decode(errors='replace')}"
                 )
+            assert_guest_log(log, [])
             print(f"QEMU target rejection: PASS ({expected})")
             return
         if process.poll() is not None:
@@ -317,6 +318,13 @@ def wait_for_load_error(
         f"guest did not reject the module\n"
         f"{log.read_text(errors='replace')[-8000:]}"
     )
+
+
+def assert_guest_log_settled(
+    log: Path, required: list[str], settle: float = 0.5
+) -> None:
+    time.sleep(settle)
+    assert_guest_log(log, required)
 
 
 def assert_guest_log(log: Path, required: list[str]) -> None:
@@ -583,7 +591,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         b"QEMU_KGDBSTUB_TRACE_UNLOAD_BEFORE_HIT",
                         args.gdb_timeout,
                     )
-                    assert_guest_log(log, args.expect_log)
+                    assert_guest_log_settled(log, args.expect_log)
                     print("QEMU trace unload before hit: PASS")
                     return
                 wait_for_port(port, 10)
@@ -623,7 +631,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         b"QEMU_KGDBSTUB_TIMEOUT_UNLOAD",
                         args.gdb_timeout,
                     )
-                    assert_guest_log(log, args.expect_log)
+                    assert_guest_log_settled(log, args.expect_log)
                     print("QEMU ordinary-stop timeout: PASS")
                     return
                 if args.trace_test in ("ordinary", "branch"):
@@ -656,7 +664,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         b"QEMU_KGDBSTUB_TRACE_UNLOAD_AFTER_HIT",
                         args.gdb_timeout,
                     )
-                    assert_guest_log(log, args.expect_log)
+                    assert_guest_log_settled(log, args.expect_log)
                     print(
                         f"QEMU one-shot {args.trace_test} trace: PASS "
                         f"collisions={fields['collision_count']}"
@@ -711,7 +719,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         b"QEMU_KGDBSTUB_TRACE_UNLOAD_AFTER_HIT",
                         args.gdb_timeout,
                     )
-                    assert_guest_log(log, args.expect_log)
+                    assert_guest_log_settled(log, args.expect_log)
                     print("QEMU four-hit trace and dereference capture: PASS")
                     return
                 if args.smp > 1:
@@ -765,7 +773,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         args.mcp_timeout,
                         skip_watchpoints=True,
                     )
-                assert_guest_log(log, args.expect_log)
+                assert_guest_log_settled(log, args.expect_log)
                 print(
                     f"QEMU integration round {round_number}: PASS "
                     f"point={point} watch={watch} memory={memory}"

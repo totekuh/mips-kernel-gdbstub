@@ -86,6 +86,12 @@ def run_smp_break_collision(
         stop = continue_to_stop(rsp)
         if not stop.startswith("T05"):
             raise AssertionError(f"SMP breakpoint stop was malformed: {stop!r}")
+        pc_reply = rsp.send(f"p{37:x}")
+        pc = int.from_bytes(bytes.fromhex(pc_reply), byteorder=endian)
+        if pc != point:
+            raise AssertionError(
+                f"SMP breakpoint stopped at wrong PC: {pc:#x}, expected {point:#x}"
+            )
         observed = wait_word_mask(
             rsp, hit_cpus, expected_cpus, timeout=2.0, endian=endian
         )

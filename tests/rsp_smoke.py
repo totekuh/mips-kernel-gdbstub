@@ -140,7 +140,9 @@ def main() -> None:
 
     oversized = RSP(args.host, args.port)
     try:
-        oversized.sock.sendall(b"$" + b"q" * 4096 + b"#00")
+        payload = b"q" * 4096
+        checksum = sum(payload) & 0xff
+        oversized.sock.sendall(b"$" + payload + f"#{checksum:02x}".encode())
         expect(oversized._byte().decode(), "-", "oversized packet rejection")
     finally:
         oversized.close()
