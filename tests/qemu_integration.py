@@ -228,11 +228,10 @@ def run_unresponsive_timeout(
             raise AssertionError(f"timeout stop was malformed: {stop!r}")
 
         # Withhold the stop ACK until well after the 300 ms target timeout.
+        # The stub's stop_timeout fires, auto-resumes the target, and returns
+        # to WAIT_STOP.  Close the socket so the stub detects disconnect and
+        # runs detach_target, freeing the port for a recovery client.
         time.sleep(0.8)
-        rsp.sock.sendall(b"+")
-        rsp.sock.sendall(RSP.frame(b"c"))
-        if rsp._byte() != b"+":
-            raise AssertionError("late continue was not acknowledged")
     finally:
         rsp.close()
 

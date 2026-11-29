@@ -110,7 +110,11 @@
 	.word 0x0005000d
 	END(kgdbstub_step_trampoline)
 
-	/* Fixed instruction shapes for one-shot trace regression coverage. */
+	/* Fixed instruction shapes for one-shot trace regression coverage.
+	 * A NOP guard separates the trampoline BREAK from the trace target so
+	 * trace_init's delay-slot rejection check does not see a control insn
+	 * at trace_addr - 4. */
+	nop
 	.align 2
 	LEAF(kgdbstub_trace_test_ordinary)
 	.set push
