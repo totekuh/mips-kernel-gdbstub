@@ -1,8 +1,8 @@
 .PHONY: all spin cbmc clean \
        trap_ownership trace_fsm trace_fsm_up watch_livelock \
        atomic_deadlock hwwp_smp break_at_unload seqcount_with_barrier \
-       seqcount_without_barrier \
-       parse_hex next_pc bp_table k0_clobber link_clobber
+       seqcount_without_barrier nonowner_smp selftest_masks cleanup_vectors \
+       parse_hex next_pc bp_table k0_clobber link_clobber hitcount exception_table
 
 all: spin cbmc
 
@@ -10,7 +10,9 @@ all: spin cbmc
 
 spin: trap_ownership trace_fsm trace_fsm_up watch_livelock \
       atomic_deadlock hwwp_smp break_at_unload \
-      seqcount_with_barrier seqcount_without_barrier
+      seqcount_with_barrier seqcount_without_barrier nonowner_smp \
+      selftest_masks \
+      cleanup_vectors
 
 trap_ownership:
 	@echo "=== Spin: trap ownership protocol (SMP, 4 CPUs) ==="
@@ -76,9 +78,16 @@ seqcount_without_barrier:
 	@echo "CONFIRMED: seqcount torn read without barrier"
 	@rm -f pan.* pan_seq *.trail
 
+nonowner_smp:
+	@echo "=== Spin: non-owner SMP registered BP (expect PASS) ==="
+	spin -a nonowner_smp.pml
+	gcc -DMEMLIM=4096 -DSAFETY -O2 -w -o pan_no pan.c
+	./pan_no -m10000000
+	@rm -f pan.* pan_no
+
 # --- CBMC harnesses ---
 
-cbmc: parse_hex next_pc bp_table k0_clobber link_clobber
+cbmc: parse_hex next_pc bp_table k0_clobber link_clobber hitcount bd_bit claim_interrupt exception_table
 
 parse_hex:
 	@echo "=== CBMC: parse_hex (expect PASS) ==="
@@ -105,10 +114,48 @@ k0_clobber:
 		--function harness
 
 link_clobber:
-	@echo "=== CBMC: emulate_control_step link clobber (FIXED — expect PASS) ==="
+	@echo "=== CBMC: emulate_control_step link clobber (expect PASS) ==="
 	cbmc harness_link_clobber.c \
 		-I . --object-bits 10 --unwind 40 --unwinding-assertions \
 		--function harness
 
+hitcount:
+	@echo "=== CBMC: hit_count saturation (expect PASS) ==="
+	cbmc harness_hitcount.c \
+		-I . --object-bits 8 --unwind 4 --unwinding-assertions \
+		--function harness
+
+bd_bit:
+	@echo "=== CBMC: delay-slot trace rejection (expect PASS) ==="
+	cbmc harness_bd_bit.c \
+		-I . --object-bits 8 --unwind 4 --unwinding-assertions \
+		--function harness
+
+exception_table:
+	@echo "=== CBMC: exception table decoder (expect PASS) ==="
+	cbmc harness_exception_table.c \
+		-I . --object-bits 10 --unwind 33 --unwinding-assertions \
+		--function harness
+
+claim_interrupt:
+	@echo "=== CBMC: claim_interrupt guard (expect PASS) ==="
+	cbmc harness_claim_interrupt.c \
+		-I . --object-bits 8 --unwind 4 --unwinding-assertions \
+		--function harness
+
+selftest_masks:
+	@echo "=== Spin: selftest CPU masks cleared between epochs (expect PASS) ==="
+	spin -a selftest_masks.pml
+	gcc -DMEMLIM=4096 -DSAFETY -O2 -w -o pan_sm pan.c
+	./pan_sm -m10000000
+	@rm -f pan.* pan_sm
+
+cleanup_vectors:
+	@echo "=== Spin: cleanup vectors waits for handlers (expect PASS) ==="
+	spin -a cleanup_vectors.pml
+	gcc -DMEMLIM=4096 -DSAFETY -O2 -w -o pan_cv pan.c
+	./pan_cv -m10000000
+	@rm -f pan.* pan_cv
+
 clean:
-	rm -f pan.* pan_trap pan_trace pan_up pan_wl pan_ad pan_hwwp pan_bu pan_seq *.trail
+	rm -f pan.* pan_trap pan_trace pan_up pan_wl pan_ad pan_hwwp pan_bu pan_seq pan_sm pan_no pan_cv *.trail

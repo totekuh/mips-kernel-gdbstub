@@ -148,6 +148,7 @@ void selftest_release_break_workers(void)
 
 	if (epoch && READ_ONCE(kgdbstub_selftest_break_release) != epoch) {
 		WRITE_ONCE(selftest_break_launch_cpus, 0);
+		WRITE_ONCE(kgdbstub_selftest_break_cpus, 0);
 		WRITE_ONCE(selftest_break_trap_epoch, epoch);
 		smp_wmb();
 		WRITE_ONCE(kgdbstub_selftest_break_release, epoch);
@@ -160,6 +161,7 @@ void selftest_release_watch_workers(void)
 
 	if (epoch && READ_ONCE(kgdbstub_selftest_watch_release) != epoch) {
 		WRITE_ONCE(selftest_watch_launch_cpus, 0);
+		WRITE_ONCE(kgdbstub_selftest_watch_cpus, 0);
 		WRITE_ONCE(selftest_watch_trap_epoch, epoch);
 		smp_wmb();
 		WRITE_ONCE(kgdbstub_selftest_watch_release, epoch);
@@ -172,6 +174,7 @@ void selftest_release_trace_workers(void)
 
 	if (epoch && READ_ONCE(kgdbstub_selftest_trace_release) != epoch) {
 		WRITE_ONCE(selftest_trace_launch_cpus, 0);
+		WRITE_ONCE(kgdbstub_selftest_trace_cpus, 0);
 		WRITE_ONCE(selftest_trace_trap_epoch, epoch);
 		smp_wmb();
 		WRITE_ONCE(kgdbstub_selftest_trace_release, epoch);

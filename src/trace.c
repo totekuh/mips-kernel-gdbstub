@@ -372,6 +372,8 @@ static int trace_reserve_hit(unsigned long *sequence)
 	for (;;) {
 		if (trace_limit && (unsigned long)observed >= trace_limit)
 			return 0;
+		if (observed < 0 || observed == INT_MAX)
+			return 0;
 		if (atomic_cmpxchg(&trace_hit_count, observed, observed + 1) ==
 		    observed) {
 			*sequence = (unsigned long)observed;
@@ -569,6 +571,14 @@ int trace_init(void)
 	if (trace_addr & 3) {
 		ret = -EINVAL;
 		goto out_proc;
+	}
+	{
+		u32 prev_insn;
+		if (!insn_read(trace_addr - sizeof(u32), &prev_insn) &&
+		    trace_is_control(prev_insn)) {
+			ret = -EOPNOTSUPP;
+			goto out_proc;
+		}
 	}
 	ret = insn_read(trace_addr, &saved);
 	if (ret)

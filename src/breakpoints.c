@@ -20,6 +20,7 @@ struct sw_breakpoint {
 	u32 saved_insn;
 	int active;
 	int installed;
+	int pending_removal;
 };
 
 struct hw_watchpoint {
@@ -168,11 +169,13 @@ int bp_set(unsigned long addr)
 
 	spin_lock_irqsave(&bp_lock, flags);
 	for (i = 0; i < MAX_BREAKPOINTS; i++) {
-		if (bp_table[i].active && bp_table[i].addr == addr) {
+		if (bp_table[i].active && bp_table[i].addr == addr &&
+		    !bp_table[i].pending_removal) {
 			spin_unlock_irqrestore(&bp_lock, flags);
 			return 0;
 		}
-		if (!bp_table[i].active && free_slot < 0)
+		if ((!bp_table[i].active || bp_table[i].pending_removal) &&
+		    free_slot < 0)
 			free_slot = i;
 	}
 	if (free_slot < 0) {
@@ -190,6 +193,7 @@ int bp_set(unsigned long addr)
 		bp_table[free_slot].saved_insn = old;
 		bp_table[free_slot].active = 1;
 		bp_table[free_slot].installed = !bp_all_suspended;
+		bp_table[free_slot].pending_removal = 0;
 	}
 	spin_unlock_irqrestore(&bp_lock, flags);
 #if KGDBSTUB_GLOBAL_ICACHE_FLUSH
@@ -218,9 +222,10 @@ int bp_remove(unsigned long addr)
 		}
 		if (!ret) {
 #if KGDBSTUB_GLOBAL_ICACHE_FLUSH
-			if (wrote)
+			if (wrote) {
+				bp_table[i].pending_removal = 1;
 				remove_slot = i;
-			else
+			} else
 				memset(&bp_table[i], 0, sizeof(bp_table[i]));
 #else
 			memset(&bp_table[i], 0, sizeof(bp_table[i]));
@@ -235,7 +240,7 @@ int bp_remove(unsigned long addr)
 		spin_lock_irqsave(&bp_lock, flags);
 		if (remove_slot >= 0 && bp_table[remove_slot].active &&
 		    bp_table[remove_slot].addr == addr &&
-		    bp_table[remove_slot].installed)
+		    bp_table[remove_slot].pending_removal)
 			memset(&bp_table[remove_slot], 0,
 			       sizeof(bp_table[remove_slot]));
 		spin_unlock_irqrestore(&bp_lock, flags);

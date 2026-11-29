@@ -6,6 +6,7 @@
 #include <linux/uaccess.h>
 #include <linux/smp.h>
 #include <linux/jiffies.h>
+#include <linux/delay.h>
 #include <linux/version.h>
 #include <asm/ptrace.h>
 #include <asm/mipsregs.h>
@@ -355,11 +356,12 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 			if (kgdb.step_active && addr == kgdb.step_addr &&
 			    wait_for_finished_step(addr))
 				return 1;
-			if (bp_is_registered(addr) &&
-			    wait_for_suspended_breakpoint(addr)) {
+			if (bp_is_registered(addr)) {
+				wait_for_suspended_breakpoint(addr);
 				return 1;
 			}
-			/* A raced attach interrupt is redundant once another CPU owns GDB. */
+			if (kgdb.step_active && addr == kgdb.step_addr)
+				return 1;
 			if (kgdbstub_claim_interrupt(addr)) {
 				regs->cp0_epc = addr + 4;
 				regs->cp0_cause &= ~CAUSEF_BD;
@@ -381,12 +383,6 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 			kgdb.stop_kind = KGDB_STOP_STEP;
 			kgdb.stop_addr = kgdb.step_addr;
 			addr = kgdb.step_addr;
-		} else if (kgdbstub_claim_interrupt(addr)) {
-			regs->cp0_epc = addr + 4;
-			regs->cp0_cause &= ~CAUSEF_BD;
-			kgdb.stop_kind = KGDB_STOP_INTERRUPT;
-			kgdb.stop_addr = addr;
-			signal = 2;
 		} else if (kgdb.step_active && addr == kgdb.step_addr)
 			report = finish_temp_break(addr);
 		else if (bp_is_ours(addr)) {
@@ -400,6 +396,12 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 			/* Another CPU has restored this instruction; retry it. */
 			trap_release();
 			return 1;
+		} else if (kgdbstub_claim_interrupt(addr)) {
+			regs->cp0_epc = addr + 4;
+			regs->cp0_cause &= ~CAUSEF_BD;
+			kgdb.stop_kind = KGDB_STOP_INTERRUPT;
+			kgdb.stop_addr = addr;
+			signal = 2;
 		} else {
 			trap_release();
 			return 0;
@@ -590,18 +592,36 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 static int plausible_exception_table(unsigned long candidate)
 {
 	unsigned long entries[32];
+	int i;
 
 	if (candidate < 0x80000000UL || (candidate & 3))
 		return 0;
 	if (probe_kernel_read(entries, (void *)candidate, sizeof(entries)))
 		return 0;
-	if (entries[9] < 0x80000000UL || (entries[9] & 3))
-		return 0;
-#if KGDBSTUB_HW_WATCHPOINTS
-	if (entries[23] < 0x80000000UL || (entries[23] & 3))
-		return 0;
-#endif
+	for (i = 0; i < 32; i++) {
+		if (entries[i] < 0x80000000UL || (entries[i] & 3))
+			return 0;
+	}
 	return 1;
+}
+
+static int has_cause_index_addu(u32 *code, int start, int end, u32 base_reg)
+{
+	int k;
+	u32 funct, rs, rt;
+
+	for (k = start; k < end; k++) {
+		if ((code[k] >> 26) != 0)
+			continue;
+		funct = code[k] & 0x3f;
+		if (funct != 0x21 && funct != 0x20)
+			continue;
+		rs = (code[k] >> 21) & 0x1f;
+		rt = (code[k] >> 16) & 0x1f;
+		if (rs == base_reg || rt == base_reg)
+			return 1;
+	}
+	return 0;
 }
 
 static unsigned long *find_exception_table(void)
@@ -638,8 +658,9 @@ static unsigned long *find_exception_table(void)
 				base |= insn & 0xffff;
 				continue;
 			}
-			/* LW k0,lo(base); an intervening ADDU supplies Cause index. */
 			if (op != 0x23 || rt != 26 || rs != base_reg)
+				continue;
+			if (!has_cause_index_addu(code, i + 1, j, base_reg))
 				continue;
 			candidate = base + signext16(insn);
 			if (plausible_exception_table(candidate))
@@ -706,6 +727,11 @@ void trap_hook_cleanup(void)
 
 	if (!exception_table)
 		return;
+#if KGDBSTUB_TARGET_SMP
+	while (atomic_read(&trap_owner) != -1)
+		msleep(1);
+#endif
+	synchronize_sched();
 	if (!probe_kernel_read(&handler, &exception_table[9], sizeof(handler)) &&
 	    handler == (unsigned long)kgdbstub_bp_entry)
 		vector_write(9, kgdbstub_orig_bp_vector);
