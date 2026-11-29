@@ -22,7 +22,6 @@ from tools.kallsyms_to_elf import (
     parse_kallsyms,
 )
 
-
 SAMPLE = b"""\
 80008400 T ret_from_exception
 80008420 t local_helper
@@ -57,19 +56,21 @@ class ParseKallsymsTests(unittest.TestCase):
             parse_kallsyms(b"ffffffff81000000 T too_wide\n")
 
     def test_deduplicates_identical_entries(self) -> None:
-        parsed = parse_kallsyms(
-            b"80008400 T ret_from_exception\n80008400 T ret_from_exception\n"
-        )
+        parsed = parse_kallsyms(b"80008400 T ret_from_exception\n80008400 T ret_from_exception\n")
         self.assertEqual(len(parsed.symbols), 1)
         self.assertEqual(parsed.duplicate_entries, 1)
 
     def test_enforces_input_and_symbol_limits(self) -> None:
-        with patch("tools.kallsyms_to_elf.MAX_INPUT_BYTES", 8):
-            with self.assertRaisesRegex(ValueError, "input exceeds"):
-                parse_kallsyms(b"80008400 T symbol\n")
-        with patch("tools.kallsyms_to_elf.MAX_SYMBOLS", 2):
-            with self.assertRaisesRegex(ValueError, "exceeds 2 symbols"):
-                parse_kallsyms(b"80000000 T a\n80000004 T b\n80000008 T c\n")
+        with (
+            patch("tools.kallsyms_to_elf.MAX_INPUT_BYTES", 8),
+            self.assertRaisesRegex(ValueError, "input exceeds"),
+        ):
+            parse_kallsyms(b"80008400 T symbol\n")
+        with (
+            patch("tools.kallsyms_to_elf.MAX_SYMBOLS", 2),
+            self.assertRaisesRegex(ValueError, "exceeds 2 symbols"),
+        ):
+            parse_kallsyms(b"80000000 T a\n80000004 T b\n80000008 T c\n")
 
 
 class SymbolElfTests(unittest.TestCase):
@@ -96,9 +97,11 @@ class SymbolElfTests(unittest.TestCase):
     def test_rejects_empty_symbol_set_and_section_overflow(self) -> None:
         with self.assertRaisesRegex(ValueError, "without symbols"):
             build_elf([])
-        with patch("tools.kallsyms_to_elf.MAX_ELF_SECTIONS", 5):
-            with self.assertRaisesRegex(ValueError, "too many.*sections"):
-                build_elf(self.symbols)
+        with (
+            patch("tools.kallsyms_to_elf.MAX_ELF_SECTIONS", 5),
+            self.assertRaisesRegex(ValueError, "too many.*sections"),
+        ):
+            build_elf(self.symbols)
 
     def test_handles_elf32_address_boundaries(self) -> None:
         top = parse_kallsyms(b"ffffffff T top\n").symbols
@@ -106,9 +109,7 @@ class SymbolElfTests(unittest.TestCase):
         self.assertEqual((section.address, section.size), (0xFFFFFFFC, 4))
         build_elf(top)
 
-        full_span = parse_kallsyms(
-            b"00000001 T low\nffffffff T high\n"
-        ).symbols
+        full_span = parse_kallsyms(b"00000001 T low\nffffffff T high\n").symbols
         with self.assertRaisesRegex(ValueError, "span too much"):
             build_elf(full_span)
 

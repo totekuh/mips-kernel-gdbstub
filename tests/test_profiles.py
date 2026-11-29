@@ -64,9 +64,7 @@ class TargetProfileTests(unittest.TestCase):
                     "configure-qemu-kernel.sh",
                     "required_exports.txt",
                 }
-                self.assertTrue(
-                    required_files.issubset(path.name for path in profile.iterdir())
-                )
+                self.assertTrue(required_files.issubset(path.name for path in profile.iterdir()))
                 values = read_make_assignments(profile / "target.mk")
                 self.assertFalse(REQUIRED_KEYS - values.keys())
                 self.assertIn(values["KERNEL_SOURCE_KIND"], {"avm", "tar", "git"})

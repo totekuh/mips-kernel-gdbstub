@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Run formal verification suite: Spin + CBMC checks with expected outcomes."""
 
+import argparse
+import os
+import re
+import shutil
 import subprocess
 import sys
-import os
 import tempfile
-import shutil
-import re
-import argparse
 
 SPIN_CHECKS = [
     {
@@ -378,14 +378,12 @@ def run_spin(check, formal_dir, verbose):
     try:
         spin_cmd = ["spin", "-a"]
         for d in check.get("defines", []):
-            spin_cmd += ["-D%s" % d]
+            spin_cmd += [f"-D{d}"]
         spin_cmd.append(model)
 
-        result = subprocess.run(
-            spin_cmd, cwd=workdir, capture_output=True, text=True, timeout=60
-        )
+        result = subprocess.run(spin_cmd, cwd=workdir, capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
-            return False, "spin -a failed:\n%s\n%s" % (result.stdout, result.stderr)
+            return False, f"spin -a failed:\n{result.stdout}\n{result.stderr}"
 
         pan_c = os.path.join(workdir, "pan.c")
         if not os.path.exists(pan_c):
@@ -393,14 +391,20 @@ def run_spin(check, formal_dir, verbose):
 
         result = subprocess.run(
             ["gcc", "-DMEMLIM=4096", "-DSAFETY", "-O2", "-w", "-o", pan_bin, pan_c],
-            cwd=workdir, capture_output=True, text=True, timeout=60,
+            cwd=workdir,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
         if result.returncode != 0:
-            return False, "gcc failed:\n%s\n%s" % (result.stdout, result.stderr)
+            return False, f"gcc failed:\n{result.stdout}\n{result.stderr}"
 
         result = subprocess.run(
             [pan_bin, "-m10000000"],
-            cwd=workdir, capture_output=True, text=True, timeout=300,
+            cwd=workdir,
+            capture_output=True,
+            text=True,
+            timeout=300,
         )
         output = result.stdout + result.stderr
 
@@ -426,19 +430,28 @@ def run_spin(check, formal_dir, verbose):
 def run_cbmc(check, formal_dir, verbose):
     """Run one CBMC check. Returns (passed_expectation, output)."""
     cmd = [
-        "cbmc", check["file"],
-        "-I", ".",
-        "--object-bits", str(check["object_bits"]),
-        "--unwind", str(check["unwind"]),
+        "cbmc",
+        check["file"],
+        "-I",
+        ".",
+        "--object-bits",
+        str(check["object_bits"]),
+        "--unwind",
+        str(check["unwind"]),
         "--unwinding-assertions",
-        "--function", "harness",
+        "--function",
+        "harness",
     ]
     for d in check.get("defines", []):
-        cmd.append("-D%s" % d)
+        cmd.append(f"-D{d}")
 
     try:
         result = subprocess.run(
-            cmd, cwd=formal_dir, capture_output=True, text=True, timeout=300,
+            cmd,
+            cwd=formal_dir,
+            capture_output=True,
+            text=True,
+            timeout=300,
         )
         output = result.stdout + result.stderr
         verified = "VERIFICATION SUCCESSFUL" in output
@@ -455,10 +468,16 @@ def run_cbmc(check, formal_dir, verbose):
 
 def main():
     parser = argparse.ArgumentParser(description="Run formal verification suite")
-    parser.add_argument("-v", "--verbose", action="store_true",
-                        help="show tool output for each check")
-    parser.add_argument("-f", "--filter", type=str, default=None,
-                        help="run only checks whose name contains this string")
+    parser.add_argument(
+        "-v", "--verbose", action="store_true", help="show tool output for each check"
+    )
+    parser.add_argument(
+        "-f",
+        "--filter",
+        type=str,
+        default=None,
+        help="run only checks whose name contains this string",
+    )
     parser.add_argument("--spin-only", action="store_true")
     parser.add_argument("--cbmc-only", action="store_true")
     args = parser.parse_args()
@@ -482,8 +501,8 @@ def main():
 
     for kind, check in checks:
         tag = "REGRESSION" if check["expect"] == "fail" else "CORRECTNESS"
-        label = "%s [%s] %s" % (kind.upper(), tag, check["name"])
-        sys.stdout.write("%-60s " % label)
+        label = f"{kind.upper()} [{tag}] {check['name']}"
+        sys.stdout.write(f"{label:<60} ")
         sys.stdout.flush()
 
         if kind == "spin":
@@ -503,17 +522,17 @@ def main():
             sys.stdout.write("UNEXPECTED\n")
             if not args.verbose:
                 for line in output.splitlines()[-10:]:
-                    sys.stderr.write("  %s\n" % line)
+                    sys.stderr.write(f"  {line}\n")
 
         if args.verbose and output:
             for line in output.splitlines():
-                sys.stderr.write("  %s\n" % line)
+                sys.stderr.write(f"  {line}\n")
 
         results.append((label, ok, check["expect"]))
 
     print()
     print("=" * 60)
-    print("  %d checks: %d ok, %d unexpected" % (total, passed, failed))
+    print(f"  {total} checks: {passed} ok, {failed} unexpected")
     print("=" * 60)
 
     if failed:
@@ -521,7 +540,7 @@ def main():
         print("FAILED:")
         for label, ok, expect in results:
             if not ok:
-                print("  %s (expected %s)" % (label, expect))
+                print(f"  {label} (expected {expect})")
         return 1
     return 0
 

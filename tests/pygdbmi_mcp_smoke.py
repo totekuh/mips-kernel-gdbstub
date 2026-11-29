@@ -35,9 +35,7 @@ def find_key(value: Any, key: str) -> Any:
 async def exercise(args: argparse.Namespace) -> None:
     executable = shutil.which(args.mcp_executable)
     if executable is None:
-        raise FileNotFoundError(
-            f"MCP executable not found: {args.mcp_executable}"
-        )
+        raise FileNotFoundError(f"MCP executable not found: {args.mcp_executable}")
     parameters = StdioServerParameters(
         command=str(executable),
         env={**os.environ, "PYTHONUNBUFFERED": "1"},
@@ -71,15 +69,11 @@ async def exercise(args: argparse.Namespace) -> None:
                 "gdb_stop",
             }
             if args.symbols_json:
-                required.update(
-                    {"gdb_command", "gdb_context", "gdb_load_symbols_json"}
-                )
+                required.update({"gdb_command", "gdb_context", "gdb_load_symbols_json"})
             if missing := required - tool_names:
                 raise AssertionError(f"MCP tool catalog is missing {sorted(missing)}")
 
-            async def call(
-                operation: str, name: str, arguments: dict[str, Any]
-            ) -> dict[str, Any]:
+            async def call(operation: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 reply = await mcp_session.call_tool(name, arguments)
                 envelope = reply.structuredContent
                 if reply.isError or not isinstance(envelope, dict):
@@ -187,9 +181,7 @@ async def exercise(args: argparse.Namespace) -> None:
                     {
                         "session_id": session_id,
                         "location": (
-                            "kgdbstub_selftest_point"
-                            if args.symbols_json
-                            else f"*{args.point}"
+                            "kgdbstub_selftest_point" if args.symbols_json else f"*{args.point}"
                         ),
                     },
                 )
@@ -214,9 +206,7 @@ async def exercise(args: argparse.Namespace) -> None:
                         },
                     )
                     if "kgdbstub_selftest_point" not in str(context["result"]):
-                        raise AssertionError(
-                            f"breakpoint context was not symbolized: {context}"
-                        )
+                        raise AssertionError(f"breakpoint context was not symbolized: {context}")
 
                 await call(
                     "memory read",
@@ -238,9 +228,7 @@ async def exercise(args: argparse.Namespace) -> None:
                     {"session_id": session_id, "address": args.memory, "count": 4},
                 )
                 if "efbeadde" not in str(memory["result"]).lower():
-                    raise AssertionError(
-                        f"memory write did not round-trip: {memory['result']}"
-                    )
+                    raise AssertionError(f"memory write did not round-trip: {memory['result']}")
 
                 baseline = stopped["session"]["stop_id"]
                 await call(
@@ -282,18 +270,14 @@ async def exercise(args: argparse.Namespace) -> None:
                         )
                         watch_stop = await wait_after(baseline, f"{label} stop")
                         if "watch" not in str(watch_stop["result"]).lower():
-                            raise AssertionError(
-                                f"{label} was misreported: {watch_stop['result']}"
-                            )
+                            raise AssertionError(f"{label} was misreported: {watch_stop['result']}")
                         baseline = watch_stop["session"]["stop_id"]
                         await call(
                             f"{label} instruction step",
                             "gdb_step",
                             {"session_id": session_id, "instruction": True},
                         )
-                        await wait_after(
-                            baseline, f"{label} instruction-step stop"
-                        )
+                        await wait_after(baseline, f"{label} instruction-step stop")
                         await call(
                             f"delete {label}",
                             "gdb_delete_breakpoint",
@@ -314,9 +298,7 @@ async def exercise(args: argparse.Namespace) -> None:
                     {"session_id": session_id, "timeout_sec": 10},
                 )
                 if interrupted["session"]["run_state"] != "stopped":
-                    raise AssertionError(
-                        f"interrupt did not stop target: {interrupted}"
-                    )
+                    raise AssertionError(f"interrupt did not stop target: {interrupted}")
 
                 await call(
                     "detach",
@@ -330,9 +312,7 @@ async def exercise(args: argparse.Namespace) -> None:
                         "gdb_stop", {"session_id": session_id, "policy": "detach"}
                     )
 
-    print(
-        f"pygdbmi-mcp stdio smoke: PASS ({len(tool_names)} tools, real server process)"
-    )
+    print(f"pygdbmi-mcp stdio smoke: PASS ({len(tool_names)} tools, real server process)")
 
 
 def main() -> None:

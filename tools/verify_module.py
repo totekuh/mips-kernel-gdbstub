@@ -60,16 +60,12 @@ def parse_undefined_symbols(symbol_table: str) -> set[str]:
 
 def required_exports(path: Path) -> set[str]:
     symbols: set[str] = set()
-    for line_number, raw_line in enumerate(
-        path.read_text(encoding="ascii").splitlines(), start=1
-    ):
+    for line_number, raw_line in enumerate(path.read_text(encoding="ascii").splitlines(), start=1):
         symbol = raw_line.strip()
         if not symbol or symbol.startswith("#"):
             continue
         if not re.fullmatch(r"[A-Za-z0-9_.]+", symbol):
-            raise ValueError(
-                f"malformed required export on line {line_number}: {symbol!r}"
-            )
+            raise ValueError(f"malformed required export on line {line_number}: {symbol!r}")
         if symbol in symbols:
             raise ValueError(f"duplicate required export: {symbol}")
         symbols.add(symbol)
@@ -114,9 +110,7 @@ def main() -> None:
     flags_match = re.search(r"Flags:\s+(0x[0-9a-fA-F]+)", elf_header)
     if not flags_match or flags_match.group(1).lower() != args.expected_elf_flags.lower():
         got = flags_match.group(1) if flags_match else "missing"
-        raise ValueError(
-            f"ELF flags mismatch: got {got}, expected {args.expected_elf_flags}"
-        )
+        raise ValueError(f"ELF flags mismatch: got {got}, expected {args.expected_elf_flags}")
     if vermagic != args.expected_vermagic.rstrip():
         raise ValueError(
             f"vermagic mismatch: got {vermagic!r}, expected {args.expected_vermagic.rstrip()!r}"

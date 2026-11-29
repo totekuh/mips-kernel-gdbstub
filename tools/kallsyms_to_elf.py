@@ -15,7 +15,6 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-
 ELF_HEADER_SIZE = 52
 SECTION_HEADER_SIZE = 40
 ELF_FLAGS_MIPS32R2_O32 = 0x70001001
@@ -25,9 +24,7 @@ MAX_SYMBOLS = 100_000
 MAX_ELF_SECTIONS = 0xFF00
 ELF32_ADDRESS_LIMIT = 1 << 32
 
-KALLSYMS_LINE = re.compile(
-    r"^\s*([0-9a-fA-F]+)\s+(\S)\s+(\S+)(?:\s+\[([^\]]+)\])?\s*$"
-)
+KALLSYMS_LINE = re.compile(r"^\s*([0-9a-fA-F]+)\s+(\S)\s+(\S+)(?:\s+\[([^\]]+)\])?\s*$")
 TEXT_TYPES = frozenset("TtWw")
 RODATA_TYPES = frozenset("Rr")
 DATA_TYPES = frozenset("DdGgVv")
@@ -119,9 +116,7 @@ def parse_kallsyms(data: bytes, *, strict: bool = False) -> ParseResult:
             zeroes += 1
             continue
         if address > 0xFFFFFFFF:
-            raise ValueError(
-                f"line {line_number} contains a non-MIPS32 address: {address:#x}"
-            )
+            raise ValueError(f"line {line_number} contains a non-MIPS32 address: {address:#x}")
         symbol = Symbol(address, match.group(2), match.group(3), match.group(4))
         if symbol in seen:
             duplicates += 1
@@ -133,9 +128,7 @@ def parse_kallsyms(data: bytes, *, strict: bool = False) -> ParseResult:
 
     if not symbols:
         suffix = (
-            "; all addresses were zero (capture as root or check kptr_restrict)"
-            if zeroes
-            else ""
+            "; all addresses were zero (capture as root or check kptr_restrict)" if zeroes else ""
         )
         raise ValueError(f"no usable symbols found{suffix}")
     symbols.sort(key=lambda item: (item.address, item.image, item.name, item.type_code))
@@ -198,9 +191,7 @@ def _runtime_sections(
         )
         size = end - start
         if size > 0xFFFFFFFF:
-            raise ValueError(
-                f"{image} {category} symbols span too much of the ELF32 address space"
-            )
+            raise ValueError(f"{image} {category} symbols span too much of the ELF32 address space")
         sections.append(
             RuntimeSection(
                 name=name,
@@ -280,7 +271,6 @@ def build_elf(symbols: list[Symbol], *, endian: str = "little") -> bytes:
     shstrtab, section_name_offsets = _string_table(all_section_names)
 
     runtime_count = len(runtime_sections)
-    symtab_index = runtime_count + 1
     strtab_index = runtime_count + 2
     shstrtab_index = runtime_count + 3
     section_count = runtime_count + 4  # NULL plus the sections above
@@ -409,7 +399,9 @@ def _json_symbols(
             "kind": (
                 "function"
                 if symbol.elf_type == 2
-                else "object" if symbol.elf_type == 1 else "unknown"
+                else "object"
+                if symbol.elf_type == 1
+                else "unknown"
             ),
             "binding": (
                 "weak" if symbol.binding == 2 else "local" if symbol.binding == 0 else "global"
@@ -456,9 +448,7 @@ def main() -> int:
 
     output = Path(args.output).expanduser()
     json_path = (
-        Path(args.json_path).expanduser()
-        if args.json_path
-        else _default_sidecar(output, ".json")
+        Path(args.json_path).expanduser() if args.json_path else _default_sidecar(output, ".json")
     )
     manifest_path = (
         Path(args.manifest).expanduser()
@@ -491,9 +481,7 @@ def main() -> int:
     _atomic_write(output, elf)
     _atomic_write(json_path, json_data)
     _atomic_write(manifest_path, manifest_data)
-    print(
-        f"wrote {len(parsed.symbols)} symbols from {len(owners)} images to {output}"
-    )
+    print(f"wrote {len(parsed.symbols)} symbols from {len(owners)} images to {output}")
     if parsed.ignored_lines or parsed.zero_addresses or parsed.duplicate_entries:
         print(
             "skipped "

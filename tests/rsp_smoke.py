@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import socket
 import time
 
@@ -52,16 +53,12 @@ class RSP:
                 break
             payload.extend(byte)
             if len(payload) > 8192:
-                raise AssertionError(
-                    f"reply exceeded 8192 bytes without '#' terminator"
-                )
+                raise AssertionError("reply exceeded 8192 bytes without '#' terminator")
         raw_sum = self._byte() + self._byte()
         try:
             wire_sum = int(raw_sum.decode(), 16)
         except ValueError:
-            raise AssertionError(
-                f"reply checksum contains non-hex bytes: {raw_sum!r}"
-            ) from None
+            raise AssertionError(f"reply checksum contains non-hex bytes: {raw_sum!r}") from None
         actual = sum(payload) & 0xFF
         if wire_sum != actual:
             raise AssertionError(f"reply checksum {wire_sum:02x} != {actual:02x}")
@@ -132,9 +129,7 @@ def main() -> None:
         expect(rsp.send("p0garbage"), "E01", "read reg trailing garbage")
         fpu_reply = rsp.send("p26")
         if len(fpu_reply) != 8:
-            raise AssertionError(
-                f"FPU reg p26 (regno 38) reply is not 8 hex chars: {fpu_reply!r}"
-            )
+            raise AssertionError(f"FPU reg p26 (regno 38) reply is not 8 hex chars: {fpu_reply!r}")
         expect(fpu_reply, "00000000", "FPU reg p26 reads as zero")
 
         # --- Register write edge cases ---
@@ -157,26 +152,20 @@ def main() -> None:
         rsp.sock.sendall(b"$g#zz")
         nak = rsp._byte()
         if nak != b"-":
-            raise AssertionError(
-                f"non-hex checksum expected NAK '-', got {nak!r}"
-            )
+            raise AssertionError(f"non-hex checksum expected NAK '-', got {nak!r}")
 
         # --- 3 consecutive NAKs cause disconnect ---
         # rsp_send retries 3 times; if all get NAK the stub returns -EIO.
         # We cannot easily test from the client side since the disconnect
         # happens on the stub's outbound path, not on receive.  Skip.
 
-        expect(
-            rsp.send(f"Z0,{args.read_address},4"), "OK", "breakpoint set"
-        )
+        expect(rsp.send(f"Z0,{args.read_address},4"), "OK", "breakpoint set")
         expect(
             rsp.send(f"Z0,{args.read_address},4"),
             "OK",
             "duplicate breakpoint is no-op",
         )
-        expect(
-            rsp.send(f"z0,{args.read_address},4"), "OK", "breakpoint remove"
-        )
+        expect(rsp.send(f"z0,{args.read_address},4"), "OK", "breakpoint remove")
         expect(rsp.send("z0,80100000,4"), "OK", "remove unknown bp forgiven")
         expect(
             rsp.send(f"Z1,{args.read_address},4"),
@@ -190,9 +179,7 @@ def main() -> None:
         )
         expect(rsp.send("Z5,80000000,4"), "E01", "reject bad breakpoint type")
         expect(rsp.send("Z080000000"), "E01", "reject breakpoint no commas")
-        expect(
-            rsp.send("Z0,80000000"), "E01", "reject breakpoint missing kind"
-        )
+        expect(rsp.send("Z0,80000000"), "E01", "reject breakpoint missing kind")
         expect(
             rsp.send("z2,80100000,4"),
             "OK",
@@ -243,7 +230,7 @@ def main() -> None:
         raise AssertionError(f"oversized-packet test: connect failed: {exc}") from exc
     try:
         payload = b"q" * 4096
-        checksum = sum(payload) & 0xff
+        checksum = sum(payload) & 0xFF
         oversized.sock.sendall(b"$" + payload + f"#{checksum:02x}".encode())
         expect(oversized._byte().decode(), "-", "oversized packet rejection")
     finally:
@@ -252,9 +239,7 @@ def main() -> None:
     try:
         recovered = RSP(args.host, args.port)
     except OSError as exc:
-        raise AssertionError(
-            f"post-overflow recovery: reconnect failed: {exc}"
-        ) from exc
+        raise AssertionError(f"post-overflow recovery: reconnect failed: {exc}") from exc
     try:
         if "PacketSize=fff" not in recovered.send("qSupported"):
             raise AssertionError("stub did not recover after oversized packet")
@@ -270,10 +255,8 @@ def main() -> None:
         if "PacketSize=fff" not in kill_session.send("qSupported"):
             raise AssertionError("kill session negotiation failed")
         kill_session.sock.sendall(RSP.frame(b"k"))
-        try:
+        with contextlib.suppress(ConnectionError, socket.timeout, OSError):
             kill_session.sock.recv(1)
-        except (ConnectionError, socket.timeout, OSError):
-            pass
     finally:
         kill_session.close()
 
@@ -282,9 +265,7 @@ def main() -> None:
     try:
         post_kill = RSP(args.host, args.port)
     except OSError as exc:
-        raise AssertionError(
-            f"post-kill recovery: reconnect failed: {exc}"
-        ) from exc
+        raise AssertionError(f"post-kill recovery: reconnect failed: {exc}") from exc
     try:
         if "PacketSize=fff" not in post_kill.send("qSupported"):
             raise AssertionError("stub did not recover after kill")

@@ -87,9 +87,7 @@ def run_disconnect_cleanup(host: str, port: int, point: str) -> None:
     print("RSP abrupt disconnect cleanup: PASS")
 
 
-def run_running_watch_disconnect_cleanup(
-    host: str, port: int, watch: str
-) -> None:
+def run_running_watch_disconnect_cleanup(host: str, port: int, watch: str) -> None:
     """Drop the socket while a live CP0 watchpoint is about to fire."""
     address = int(watch, 0)
     first = RSP(host, port, timeout=10.0)
@@ -210,10 +208,7 @@ def main() -> None:
     if all(smp_args):
         run_smp_collision_suite(args)
     run_rsp_smoke(args.host, args.port, args.point if args.capacity_test else None)
-    run_gdb(
-        args.gdb, args.host, args.port, args.point, args.memory,
-        args.endian, 45
-    )
+    run_gdb(args.gdb, args.host, args.port, args.point, args.memory, args.endian, 45)
     run_disconnect_cleanup(args.host, args.port, args.point)
     if args.watchpoints == "enabled":
         run_watch_capacity(args.host, args.port, args.watch, args.memory)
@@ -222,14 +217,10 @@ def main() -> None:
         run_rsp_interrupt(args.host, args.port)
 
     if args.watchpoints != "skip":
-        available = run_gdb_watchpoint(
-            args.gdb, args.host, args.port, args.watch, args.endian, 45
-        )
+        available = run_gdb_watchpoint(args.gdb, args.host, args.port, args.watch, args.endian, 45)
         expected = args.watchpoints == "enabled"
         if available != expected:
-            raise AssertionError(
-                f"watchpoint policy mismatch: expected {args.watchpoints}"
-            )
+            raise AssertionError(f"watchpoint policy mismatch: expected {args.watchpoints}")
 
     if args.mcp_python:
         run_mcp(

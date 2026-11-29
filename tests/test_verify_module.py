@@ -22,24 +22,22 @@ class VerifyModuleTests(unittest.TestCase):
             data = b"boring artifact"
             (root / "kgdbstub.ko").write_bytes(data)
             digest = hashlib.sha256(data).hexdigest()
-            (root / "SHA256SUMS").write_text(
-                f"{digest}  kgdbstub.ko\n", encoding="ascii"
-            )
+            (root / "SHA256SUMS").write_text(f"{digest}  kgdbstub.ko\n", encoding="ascii")
             verify_hashes(root)
 
     def test_hash_manifest_rejects_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "SHA256SUMS").write_text(
-                f"{'0' * 64}  ../module.ko\n", encoding="ascii"
-            )
+            (root / "SHA256SUMS").write_text(f"{'0' * 64}  ../module.ko\n", encoding="ascii")
             with self.assertRaisesRegex(ValueError, "unsafe checksum path"):
                 verify_hashes(root)
 
     def test_hash_manifest_rejects_missing_manifest(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(ValueError, "missing checksum manifest"):
-                verify_hashes(Path(temporary))
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            self.assertRaisesRegex(ValueError, "missing checksum manifest"),
+        ):
+            verify_hashes(Path(temporary))
 
     def test_hash_manifest_rejects_malformed_line(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -52,18 +50,14 @@ class VerifyModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "module.ko").write_bytes(b"real data")
-            (root / "SHA256SUMS").write_text(
-                f"{'a' * 64}  module.ko\n", encoding="ascii"
-            )
+            (root / "SHA256SUMS").write_text(f"{'a' * 64}  module.ko\n", encoding="ascii")
             with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                 verify_hashes(root)
 
     def test_hash_manifest_rejects_absolute_path(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "SHA256SUMS").write_text(
-                f"{'0' * 64}  /etc/passwd\n", encoding="ascii"
-            )
+            (root / "SHA256SUMS").write_text(f"{'0' * 64}  /etc/passwd\n", encoding="ascii")
             with self.assertRaisesRegex(ValueError, "unsafe checksum path"):
                 verify_hashes(root)
 
@@ -73,9 +67,7 @@ class VerifyModuleTests(unittest.TestCase):
             data = b"binary artifact"
             (root / "kgdbstub.ko").write_bytes(data)
             digest = hashlib.sha256(data).hexdigest()
-            (root / "SHA256SUMS").write_text(
-                f"{digest} *kgdbstub.ko\n", encoding="ascii"
-            )
+            (root / "SHA256SUMS").write_text(f"{digest} *kgdbstub.ko\n", encoding="ascii")
             verify_hashes(root)
 
     def test_buildinfo_rejects_duplicate_keys(self) -> None:
@@ -108,9 +100,7 @@ Num: Value Size Type Bind Vis Ndx Name
   2: 00000010 4 FUNC GLOBAL DEFAULT 1 local_function
   3: 00000000 0 NOTYPE GLOBAL DEFAULT UND probe_kernel_read
 """
-        self.assertEqual(
-            parse_undefined_symbols(table), {"printk", "probe_kernel_read"}
-        )
+        self.assertEqual(parse_undefined_symbols(table), {"printk", "probe_kernel_read"})
 
     def test_parse_undefined_symbols_empty(self) -> None:
         self.assertEqual(parse_undefined_symbols(""), set())
@@ -155,9 +145,7 @@ Num: Value Size Type Bind Vis Ndx Name
             data = b"some buildinfo"
             (root / "BUILDINFO").write_bytes(data)
             digest = hashlib.sha256(data).hexdigest()
-            (root / "SHA256SUMS").write_text(
-                f"{digest}  BUILDINFO\n", encoding="ascii"
-            )
+            (root / "SHA256SUMS").write_text(f"{digest}  BUILDINFO\n", encoding="ascii")
             with self.assertRaisesRegex(ValueError, "does not list kgdbstub.ko"):
                 verify_hashes(root)
 
@@ -169,9 +157,7 @@ Num: Value Size Type Bind Vis Ndx Name
         data = b"fake module"
         (root / "kgdbstub.ko").write_bytes(data)
         digest = hashlib.sha256(data).hexdigest()
-        (root / "SHA256SUMS").write_text(
-            f"{digest}  kgdbstub.ko\n", encoding="ascii"
-        )
+        (root / "SHA256SUMS").write_text(f"{digest}  kgdbstub.ko\n", encoding="ascii")
         (root / "BUILDINFO").write_text(
             f"target_profile={target}\ntarget_status=live\n",
             encoding="utf-8",
@@ -188,14 +174,20 @@ Num: Value Size Type Bind Vis Ndx Name
                 "sys.argv",
                 [
                     "verify_module.py",
-                    "--directory", str(root),
-                    "--target", "tplink-c20-v6",
-                    "--expected-vermagic", "2.6.36",
-                    "--expected-elf-flags", "0x50001007",
-                    "--required-exports", str(exports),
+                    "--directory",
+                    str(root),
+                    "--target",
+                    "tplink-c20-v6",
+                    "--expected-vermagic",
+                    "2.6.36",
+                    "--expected-elf-flags",
+                    "0x50001007",
+                    "--required-exports",
+                    str(exports),
                 ],
             ):
                 from tools.verify_module import main
+
                 with self.assertRaisesRegex(ValueError, "artifact target"):
                     main()
 
@@ -230,14 +222,22 @@ Num: Value Size Type Bind Vis Ndx Name
             root = Path(temporary)
             exports = self._make_valid_directory(root)
             with (
-                patch("sys.argv", [
-                    "verify_module.py",
-                    "--directory", str(root),
-                    "--target", "tplink-c20-v6",
-                    "--expected-vermagic", "2.6.36 mod_unload MIPS32_R2 32BIT",
-                    "--expected-elf-flags", "0x50001007",
-                    "--required-exports", str(exports),
-                ]),
+                patch(
+                    "sys.argv",
+                    [
+                        "verify_module.py",
+                        "--directory",
+                        str(root),
+                        "--target",
+                        "tplink-c20-v6",
+                        "--expected-vermagic",
+                        "2.6.36 mod_unload MIPS32_R2 32BIT",
+                        "--expected-elf-flags",
+                        "0x50001007",
+                        "--required-exports",
+                        str(exports),
+                    ],
+                ),
                 patch("tools.verify_module.command", side_effect=fake_command),
             ):
                 main()
@@ -249,21 +249,29 @@ Num: Value Size Type Bind Vis Ndx Name
             root = Path(temporary)
             exports = self._make_valid_directory(root)
             with (
-                patch("sys.argv", [
-                    "verify_module.py",
-                    "--directory", str(root),
-                    "--target", "tplink-c20-v6",
-                    "--expected-vermagic", "2.6.36",
-                    "--expected-elf-flags", "0x50001007",
-                    "--required-exports", str(exports),
-                ]),
+                patch(
+                    "sys.argv",
+                    [
+                        "verify_module.py",
+                        "--directory",
+                        str(root),
+                        "--target",
+                        "tplink-c20-v6",
+                        "--expected-vermagic",
+                        "2.6.36",
+                        "--expected-elf-flags",
+                        "0x50001007",
+                        "--required-exports",
+                        str(exports),
+                    ],
+                ),
                 patch(
                     "tools.verify_module.command",
                     return_value="kgdbstub.ko: data",
                 ),
+                self.assertRaisesRegex(ValueError, "wrong module format"),
             ):
-                with self.assertRaisesRegex(ValueError, "wrong module format"):
-                    main()
+                main()
 
     def test_main_elf_flags_mismatch(self) -> None:
         from tools.verify_module import main
@@ -285,18 +293,26 @@ Num: Value Size Type Bind Vis Ndx Name
             root = Path(temporary)
             exports = self._make_valid_directory(root)
             with (
-                patch("sys.argv", [
-                    "verify_module.py",
-                    "--directory", str(root),
-                    "--target", "tplink-c20-v6",
-                    "--expected-vermagic", "2.6.36",
-                    "--expected-elf-flags", "0x50001007",
-                    "--required-exports", str(exports),
-                ]),
+                patch(
+                    "sys.argv",
+                    [
+                        "verify_module.py",
+                        "--directory",
+                        str(root),
+                        "--target",
+                        "tplink-c20-v6",
+                        "--expected-vermagic",
+                        "2.6.36",
+                        "--expected-elf-flags",
+                        "0x50001007",
+                        "--required-exports",
+                        str(exports),
+                    ],
+                ),
                 patch("tools.verify_module.command", side_effect=fake_command),
+                self.assertRaisesRegex(ValueError, "ELF flags mismatch"),
             ):
-                with self.assertRaisesRegex(ValueError, "ELF flags mismatch"):
-                    main()
+                main()
 
     def test_main_vermagic_mismatch(self) -> None:
         from tools.verify_module import main
@@ -322,18 +338,26 @@ Num: Value Size Type Bind Vis Ndx Name
             root = Path(temporary)
             exports = self._make_valid_directory(root)
             with (
-                patch("sys.argv", [
-                    "verify_module.py",
-                    "--directory", str(root),
-                    "--target", "tplink-c20-v6",
-                    "--expected-vermagic", "2.6.36 mod_unload",
-                    "--expected-elf-flags", "0x50001007",
-                    "--required-exports", str(exports),
-                ]),
+                patch(
+                    "sys.argv",
+                    [
+                        "verify_module.py",
+                        "--directory",
+                        str(root),
+                        "--target",
+                        "tplink-c20-v6",
+                        "--expected-vermagic",
+                        "2.6.36 mod_unload",
+                        "--expected-elf-flags",
+                        "0x50001007",
+                        "--required-exports",
+                        str(exports),
+                    ],
+                ),
                 patch("tools.verify_module.command", side_effect=fake_command),
+                self.assertRaisesRegex(ValueError, "vermagic mismatch"),
             ):
-                with self.assertRaisesRegex(ValueError, "vermagic mismatch"):
-                    main()
+                main()
 
     def test_main_export_drift(self) -> None:
         from tools.verify_module import main
@@ -365,18 +389,26 @@ Num: Value Size Type Bind Vis Ndx Name
             root = Path(temporary)
             exports = self._make_valid_directory(root)
             with (
-                patch("sys.argv", [
-                    "verify_module.py",
-                    "--directory", str(root),
-                    "--target", "tplink-c20-v6",
-                    "--expected-vermagic", "2.6.36 mod_unload MIPS32_R2 32BIT",
-                    "--expected-elf-flags", "0x50001007",
-                    "--required-exports", str(exports),
-                ]),
+                patch(
+                    "sys.argv",
+                    [
+                        "verify_module.py",
+                        "--directory",
+                        str(root),
+                        "--target",
+                        "tplink-c20-v6",
+                        "--expected-vermagic",
+                        "2.6.36 mod_unload MIPS32_R2 32BIT",
+                        "--expected-elf-flags",
+                        "0x50001007",
+                        "--required-exports",
+                        str(exports),
+                    ],
+                ),
                 patch("tools.verify_module.command", side_effect=fake_command),
+                self.assertRaisesRegex(ValueError, "export dependency drift"),
             ):
-                with self.assertRaisesRegex(ValueError, "export dependency drift"):
-                    main()
+                main()
 
 
 if __name__ == "__main__":

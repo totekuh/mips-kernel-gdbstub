@@ -9,12 +9,11 @@ import re
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
 
-from rsp_smoke import RSP
+from rsp_smoke import RSP, expect
 from smp_collision import (
     attach_rsp,
     read_word,
@@ -38,8 +37,8 @@ TRACE_SELFTEST_RE = re.compile(
     rb"trace_ready=([0-9a-fA-F]+)"
 )
 TRACE_ARM_RE = re.compile(
-	rb"kgdbstub: (?:one-shot )?trace armed addr=([0-9a-fA-F]+) "
-	rb"insn=([0-9a-fA-F]+)"
+    rb"kgdbstub: (?:one-shot )?trace armed addr=([0-9a-fA-F]+) "
+    rb"insn=([0-9a-fA-F]+)"
 )
 BRANCH_TEST_RE = re.compile(
     rb"kgdbstub: branch_tests "
@@ -80,7 +79,6 @@ def free_port() -> int:
 
 def _diagnose_load_failure(data: bytes) -> str:
     """Extract which init stage failed from guest log."""
-    text = data.decode(errors="replace")
     stages = [
         (b"kgdbstub: target=", "target_validate"),
         (b"kgdbstub: vectors hooked", "trap_hook_init"),
@@ -146,9 +144,7 @@ def wait_for_port(port: int, timeout: float) -> None:
         except OSError as exc:
             last_error = exc
             time.sleep(0.1)
-    raise TimeoutError(
-        f"GDB port {port} did not open within {timeout}s (last: {last_error})"
-    )
+    raise TimeoutError(f"GDB port {port} did not open within {timeout}s (last: {last_error})")
 
 
 def smp_selftest_addresses(log: Path) -> tuple[int, ...]:
@@ -179,8 +175,16 @@ def branch_test_addresses(log: Path) -> dict[str, int] | None:
     if not match:
         return None
     names = [
-        "bltz", "bgez", "beq", "bne", "blez", "bgtz",
-        "j", "jal", "jr_nop", "jalr_nop",
+        "bltz",
+        "bgez",
+        "beq",
+        "bne",
+        "blez",
+        "bgtz",
+        "j",
+        "jal",
+        "jr_nop",
+        "jalr_nop",
     ]
     return {name: int(group, 16) for name, group in zip(names, match.groups())}
 
@@ -195,8 +199,7 @@ def wait_for_log_marker(
             return data
         if b"QEMU_KGDBSTUB_UNLOAD_FAILED" in data:
             raise AssertionError(
-                f"guest failed to unload trace module\n"
-                f"{data[-12000:].decode(errors='replace')}"
+                f"guest failed to unload trace module\n{data[-12000:].decode(errors='replace')}"
             )
         if process.poll() is not None:
             raise RuntimeError(
@@ -205,8 +208,7 @@ def wait_for_log_marker(
             )
         time.sleep(0.05)
     raise TimeoutError(
-        f"guest did not publish {marker!r}\n"
-        f"{log.read_text(errors='replace')[-12000:]}"
+        f"guest did not publish {marker!r}\n{log.read_text(errors='replace')[-12000:]}"
     )
 
 
@@ -223,12 +225,8 @@ def parse_trace_report(data: bytes) -> dict[str, str]:
             # contexts can interleave after the value on the same line
             # (e.g. "1kgdbstub: GDB disconnected").  Keys are exact
             # because each line is split on the first colon.
-            scalar = re.match(
-                rb"(?:0x[0-9a-fA-F]+|-?[0-9]+|[A-Za-z_]+)", value
-            )
-            fields[key.decode()] = (
-                scalar.group(0) if scalar else value
-            ).decode()
+            scalar = re.match(rb"(?:0x[0-9a-fA-F]+|-?[0-9]+|[A-Za-z_]+)", value)
+            fields[key.decode()] = (scalar.group(0) if scalar else value).decode()
     return fields
 
 
@@ -244,9 +242,7 @@ def parse_timeout_report(data: bytes) -> dict[str, str]:
     return fields
 
 
-def run_unresponsive_timeout(
-    host: str, port: int, point: int, endian: str
-) -> None:
+def run_unresponsive_timeout(host: str, port: int, point: int, endian: str) -> None:
     rsp = attach_rsp(host, port)
     try:
         original = read_word(rsp, point, endian)
@@ -339,9 +335,7 @@ def validate_trace_report(fields: dict[str, str], expected_collisions: int) -> N
     }
     for key, expected in required.items():
         if fields.get(key) != expected:
-            raise AssertionError(
-                f"trace report {key}={fields.get(key)!r}, expected {expected!r}"
-            )
+            raise AssertionError(f"trace report {key}={fields.get(key)!r}, expected {expected!r}")
     if fields.get("current_insn") != fields.get("saved_insn"):
         raise AssertionError(
             f"trace instruction was not restored: {fields.get('current_insn')} "
@@ -352,16 +346,22 @@ def validate_trace_report(fields: dict[str, str], expected_collisions: int) -> N
     if fields.get("epc") != fields.get("trace_addr"):
         raise AssertionError("trace did not capture the original instruction EPC")
     for key in (
-        "cpu", "cause", "status", "trap_status", "a0", "a1", "a2",
-        "a3", "sp", "ra",
+        "cpu",
+        "cause",
+        "status",
+        "trap_status",
+        "a0",
+        "a1",
+        "a2",
+        "a3",
+        "sp",
+        "ra",
     ):
         if key not in fields:
             raise AssertionError(f"trace report omitted {key}")
     collisions = int(fields.get("collision_count", "-1"), 0)
     if collisions < expected_collisions:
-        raise AssertionError(
-            f"trace collision count {collisions} < {expected_collisions}"
-        )
+        raise AssertionError(f"trace collision count {collisions} < {expected_collisions}")
 
 
 def wait_for_load_error(
@@ -389,14 +389,11 @@ def wait_for_load_error(
             )
         time.sleep(0.1)
     raise TimeoutError(
-        f"guest did not reject the module\n"
-        f"{log.read_text(errors='replace')[-8000:]}"
+        f"guest did not reject the module\n{log.read_text(errors='replace')[-8000:]}"
     )
 
 
-def assert_guest_log_settled(
-    log: Path, required: list[str], settle: float = 0.5
-) -> None:
+def assert_guest_log_settled(log: Path, required: list[str], settle: float = 0.5) -> None:
     time.sleep(settle)
     assert_guest_log(log, required)
 
@@ -479,8 +476,7 @@ quit
     expected_pc = int(point, 0)
     if hit_pc != expected_pc:
         raise RuntimeError(
-            f"breakpoint stopped at wrong PC: {hit_pc:#x}, expected {expected_pc:#x}\n"
-            f"{transcript}"
+            f"breakpoint stopped at wrong PC: {hit_pc:#x}, expected {expected_pc:#x}\n{transcript}"
         )
     print(transcript)
 
@@ -531,18 +527,14 @@ quit
             raise RuntimeError(f"watchpoint transcript lacks {evidence!r}\n{transcript}")
     wp_hit = re.search(r"QEMU_GDB_WP_HIT pc=([0-9a-fA-F]+)", transcript)
     if not wp_hit:
-        raise RuntimeError(
-            f"watchpoint hit marker missing from transcript\n{transcript}"
-        )
+        raise RuntimeError(f"watchpoint hit marker missing from transcript\n{transcript}")
     wp_triggered = re.search(
         r"(?:Hardware watchpoint|watchpoint) \d+.*(?:Old|New) value",
         transcript,
         re.IGNORECASE,
     )
     if not wp_triggered:
-        raise RuntimeError(
-            f"watchpoint was not triggered (no value change reported)\n{transcript}"
-        )
+        raise RuntimeError(f"watchpoint was not triggered (no value change reported)\n{transcript}")
     print(transcript)
     return True
 
@@ -667,13 +659,10 @@ def run_rsp_stopped_tests(host: str, port: int, point: str, endian: str) -> None
     print("RSP stopped-target protocol edge cases: PASS")
 
 
-def run_rsp_stepi_branches(
-    host: str, port: int, addrs: dict[str, int], endian: str
-) -> None:
+def run_rsp_stepi_branches(host: str, port: int, addrs: dict[str, int], endian: str) -> None:
     """Stepi through each branch/control-step target to exercise compute_next_pc
     and emulate_control_step."""
-    targets = ["bltz", "bgez", "beq", "bne", "blez", "bgtz",
-               "j", "jal", "jr_nop", "jalr_nop"]
+    targets = ["bltz", "bgez", "beq", "bne", "blez", "bgtz", "j", "jal", "jr_nop", "jalr_nop"]
     tested = 0
     for name in targets:
         addr = addrs.get(name)
@@ -698,9 +687,7 @@ def run_rsp_stepi_branches(
             pc_hex = rsp.send("p25")
             pc = int.from_bytes(bytes.fromhex(pc_hex), byteorder=endian)
             if pc != addr:
-                raise AssertionError(
-                    f"stepi-{name}: stopped at {pc:#x}, expected {addr:#x}"
-                )
+                raise AssertionError(f"stepi-{name}: stopped at {pc:#x}, expected {addr:#x}")
             rsp.sock.sendall(RSP.frame(b"s"))
             if rsp._byte() != b"+":
                 raise AssertionError(f"stepi-{name}: step ack failed")
@@ -711,9 +698,7 @@ def run_rsp_stepi_branches(
             pc2_hex = rsp.send("p25")
             pc2 = int.from_bytes(bytes.fromhex(pc2_hex), byteorder=endian)
             if pc2 == addr:
-                raise AssertionError(
-                    f"stepi-{name}: PC did not advance from {addr:#x}"
-                )
+                raise AssertionError(f"stepi-{name}: PC did not advance from {addr:#x}")
             if rsp.send(f"z0,{addr:x},4") != "OK":
                 raise AssertionError(f"stepi-{name}: breakpoint remove failed")
             if rsp.send("D") != "OK":
@@ -746,21 +731,27 @@ def run_mcp(
     command = [
         python,
         os.fspath(script),
-        "--host", host,
-        "--port", str(port),
-        "--point", point,
-        "--watch", watch,
-        "--memory", memory,
-        "--endian", endian,
-        "--mcp-executable", executable,
-        "--gdb", gdb,
+        "--host",
+        host,
+        "--port",
+        str(port),
+        "--point",
+        point,
+        "--watch",
+        watch,
+        "--memory",
+        memory,
+        "--endian",
+        endian,
+        "--mcp-executable",
+        executable,
+        "--gdb",
+        gdb,
     ]
     if skip_watchpoints:
         command.append("--skip-watchpoints")
     if symbols_json and symbols_elf:
-        command.extend(
-            ["--symbols-json", symbols_json, "--symbols-elf", symbols_elf]
-        )
+        command.extend(["--symbols-json", symbols_json, "--symbols-elf", symbols_elf])
     result = subprocess.run(
         command,
         text=True,
@@ -770,9 +761,7 @@ def run_mcp(
     )
     transcript = result.stdout + result.stderr
     if result.returncode or "pygdbmi-mcp stdio smoke: PASS" not in transcript:
-        raise RuntimeError(
-            f"pygdbmi-mcp regression failed ({result.returncode})\n{transcript}"
-        )
+        raise RuntimeError(f"pygdbmi-mcp regression failed ({result.returncode})\n{transcript}")
     print(transcript)
 
 
@@ -788,12 +777,18 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     qemu,
                     # MIPS MT shares Count across VPEs.  Virtual time keeps
                     # old kernels from starving RCU and one logical CPU.
-                    "-icount", "auto",
-                    "-M", "malta",
-                    "-cpu", args.cpu,
-                    "-smp", str(args.smp),
-                    "-m", "256",
-                    "-kernel", str(kernel),
+                    "-icount",
+                    "auto",
+                    "-M",
+                    "malta",
+                    "-cpu",
+                    args.cpu,
+                    "-smp",
+                    str(args.smp),
+                    "-m",
+                    "256",
+                    "-kernel",
+                    str(kernel),
                     "-append",
                     (
                         "console=ttyS0 rdinit=/init "
@@ -801,8 +796,10 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         "qemu:eth0:off panic=1 "
                         f"kgdbstub.trace_test={args.trace_test or 'none'}"
                     ),
-                    "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:4447",
-                    "-device", "pcnet,netdev=net0",
+                    "-netdev",
+                    f"user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:4447",
+                    "-device",
+                    "pcnet,netdev=net0",
                     "-nographic",
                     "-no-reboot",
                 ],
@@ -813,13 +810,9 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
             )
             try:
                 if args.expect_load_error:
-                    wait_for_load_error(
-                        log, process, args.expect_load_error, args.boot_timeout
-                    )
+                    wait_for_load_error(log, process, args.expect_load_error, args.boot_timeout)
                     return
-                point, watch, memory = wait_for_guest(
-                    log, process, args.boot_timeout
-                )
+                point, watch, memory = wait_for_guest(log, process, args.boot_timeout)
                 assert_guest_log(log, [])
                 if args.trace_test == "nohit":
                     data = wait_for_log_marker(
@@ -854,9 +847,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                 wait_for_port(port, 10)
                 if args.trace_test == "timeout":
                     assert_guest_log(log, [])
-                    run_unresponsive_timeout(
-                        "127.0.0.1", port, int(point, 0), args.endian
-                    )
+                    run_unresponsive_timeout("127.0.0.1", port, int(point, 0), args.endian)
                     assert_guest_log(log, [])
                     data = wait_for_log_marker(
                         log,
@@ -877,8 +868,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     for key, expected in required.items():
                         if fields.get(key) != expected:
                             raise AssertionError(
-                                f"timeout report {key}={fields.get(key)!r}, "
-                                f"expected {expected!r}"
+                                f"timeout report {key}={fields.get(key)!r}, expected {expected!r}"
                             )
                     stop_kind = fields.get("stop_kind", "")
                     if stop_kind not in ("software_breakpoint", "interrupt"):
@@ -899,9 +889,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     print("QEMU ordinary-stop timeout: PASS")
                     return
                 if args.trace_test in ("ordinary", "branch"):
-                    trace_cpus, trace_epoch, trace_ready = (
-                        trace_selftest_addresses(log)
-                    )
+                    trace_cpus, trace_epoch, trace_ready = trace_selftest_addresses(log)
                     trace_address = trace_armed_address(log)
                     assert_guest_log(log, [])
                     trigger_trace_collision(
@@ -936,9 +924,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     )
                     return
                 if args.trace_test == "multishot":
-                    trace_cpus, trace_epoch, trace_ready = (
-                        trace_selftest_addresses(log)
-                    )
+                    trace_cpus, trace_epoch, trace_ready = trace_selftest_addresses(log)
                     trace_address = trace_armed_address(log)
                     assert_guest_log(log, [])
                     trigger_trace_collision(
@@ -989,8 +975,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                     print("QEMU four-hit trace and dereference capture: PASS")
                     return
                 if args.smp > 1:
-                    (break_cpus, break_epoch, break_ready,
-                     watch_cpus, watch_epoch, watch_ready) = (
+                    (break_cpus, break_epoch, break_ready, watch_cpus, watch_epoch, watch_ready) = (
                         smp_selftest_addresses(log)
                     )
                     run_smp_break_collision(
@@ -1020,18 +1005,18 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                 subprocess.run(
                     [
                         os.fspath(Path(__file__).with_name("rsp_smoke.py")),
-                        "--host", "127.0.0.1",
-                        "--port", str(port),
-                        "--break-base", memory,
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        str(port),
+                        "--break-base",
+                        memory,
                     ],
                     check=True,
                     timeout=30,
                 )
                 assert_guest_log(log, [])
-                run_gdb(
-                    gdb, "127.0.0.1", port, point, memory, args.endian,
-                    args.gdb_timeout
-                )
+                run_gdb(gdb, "127.0.0.1", port, point, memory, args.endian, args.gdb_timeout)
                 assert_guest_log(log, [])
                 wp_ok = run_gdb_watchpoint(
                     gdb, "127.0.0.1", port, watch, args.endian, args.gdb_timeout
@@ -1044,15 +1029,11 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                 assert_guest_log(log, [])
                 run_rsp_interrupt("127.0.0.1", port)
                 assert_guest_log(log, [])
-                run_rsp_stopped_tests(
-                    "127.0.0.1", port, point, args.endian
-                )
+                run_rsp_stopped_tests("127.0.0.1", port, point, args.endian)
                 assert_guest_log(log, [])
                 branch_addrs = branch_test_addresses(log)
                 if branch_addrs:
-                    run_rsp_stepi_branches(
-                        "127.0.0.1", port, branch_addrs, args.endian
-                    )
+                    run_rsp_stepi_branches("127.0.0.1", port, branch_addrs, args.endian)
                     assert_guest_log(log, [])
                 if args.mcp_python:
                     run_mcp(
@@ -1100,9 +1081,17 @@ def main() -> None:
     parser.add_argument(
         "--trace-test",
         choices=(
-            "ordinary", "branch", "multishot", "nohit", "timeout",
-            "bad_selftest", "bad_count", "bad_delay", "bad_conflict",
-            "bad_deref", "bad_align",
+            "ordinary",
+            "branch",
+            "multishot",
+            "nohit",
+            "timeout",
+            "bad_selftest",
+            "bad_count",
+            "bad_delay",
+            "bad_conflict",
+            "bad_deref",
+            "bad_align",
         ),
         help="run one deterministic tracepoint, timeout, or parameter validation scenario",
     )
@@ -1128,9 +1117,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    qemu_name = args.qemu or (
-        "qemu-system-mips" if args.endian == "big" else "qemu-system-mipsel"
-    )
+    qemu_name = args.qemu or ("qemu-system-mips" if args.endian == "big" else "qemu-system-mipsel")
     qemu = shutil.which(qemu_name)
     gdb = shutil.which(args.gdb)
     if not qemu or not gdb:

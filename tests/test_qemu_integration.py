@@ -41,8 +41,7 @@ class QemuIntegrationTests(unittest.TestCase):
 
     def test_selftest_addresses_are_distinctly_parsed(self) -> None:
         match = SELFTEST_RE.search(
-            b"kgdbstub: selftest point=c0010000 watch=c0020000 "
-            b"memory=c0030000 (test thread active)"
+            b"kgdbstub: selftest point=c0010000 watch=c0020000 memory=c0030000 (test thread active)"
         )
         self.assertIsNotNone(match)
         self.assertEqual(match.groups(), (b"c0010000", b"c0020000", b"c0030000"))
@@ -75,15 +74,11 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertEqual(match.groups(), (b"c0050000", b"c0050004", b"c0050008"))
 
     def test_trace_arm_log_is_parsed(self) -> None:
-        match = TRACE_ARM_RE.search(
-            b"kgdbstub: one-shot trace armed addr=c0012340 insn=24820001"
-        )
+        match = TRACE_ARM_RE.search(b"kgdbstub: one-shot trace armed addr=c0012340 insn=24820001")
         self.assertIsNotNone(match)
         self.assertEqual(match.groups(), (b"c0012340", b"24820001"))
 
-        match = TRACE_ARM_RE.search(
-            b"kgdbstub: trace armed addr=c0012340 insn=24820001 count=4"
-        )
+        match = TRACE_ARM_RE.search(b"kgdbstub: trace armed addr=c0012340 insn=24820001 count=4")
         self.assertIsNotNone(match)
         self.assertEqual(match.groups(), (b"c0012340", b"24820001"))
 
@@ -91,9 +86,9 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertIsNone(KERNEL_FAILURE_RE.search(b"loops detected in scheduler"))
 
     def test_kernel_failure_does_not_match_rcu_config(self) -> None:
-        self.assertIsNone(KERNEL_FAILURE_RE.search(
-            b"RCU-based detection of stalled CPUs is disabled."
-        ))
+        self.assertIsNone(
+            KERNEL_FAILURE_RE.search(b"RCU-based detection of stalled CPUs is disabled.")
+        )
 
     def test_kernel_failure_matches_mips_signatures(self) -> None:
         for signature in (
@@ -137,7 +132,6 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertEqual(fields["stop_kind"], "software_breakpoint")
         self.assertEqual(fields["cleanup_error"], "0")
 
-
     # -- _diagnose_load_failure edge cases --
 
     def test_diagnose_no_markers(self) -> None:
@@ -156,10 +150,7 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertIn("trace_init", result)
 
     def test_diagnose_stops_at_trace_armed(self) -> None:
-        data = (
-            b"kgdbstub: target=X\nkgdbstub: vectors hooked\n"
-            b"kgdbstub: trace armed addr=c001"
-        )
+        data = b"kgdbstub: target=X\nkgdbstub: vectors hooked\nkgdbstub: trace armed addr=c001"
         result = _diagnose_load_failure(data)
         self.assertIn("last passed: trace_init", result)
 
@@ -181,26 +172,19 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertIn("lacks a complete trace report", str(ctx.exception))
 
     def test_trace_report_empty_body(self) -> None:
-        fields = parse_trace_report(
-            b"QEMU_KGDBSTUB_TRACE_BEGIN\n"
-            b"QEMU_KGDBSTUB_TRACE_END"
-        )
+        fields = parse_trace_report(b"QEMU_KGDBSTUB_TRACE_BEGIN\nQEMU_KGDBSTUB_TRACE_END")
         self.assertEqual(fields, {})
 
     def test_trace_report_cr_lf_lines(self) -> None:
         fields = parse_trace_report(
-            b"QEMU_KGDBSTUB_TRACE_BEGIN\r\n"
-            b"state: armed\r\nhit_count: 0\r\n"
-            b"QEMU_KGDBSTUB_TRACE_END"
+            b"QEMU_KGDBSTUB_TRACE_BEGIN\r\nstate: armed\r\nhit_count: 0\r\nQEMU_KGDBSTUB_TRACE_END"
         )
         self.assertEqual(fields["state"], "armed")
         self.assertEqual(fields["hit_count"], "0")
 
     def test_trace_report_hex_value(self) -> None:
         fields = parse_trace_report(
-            b"QEMU_KGDBSTUB_TRACE_BEGIN\n"
-            b"saved_insn: 0x24820001\n"
-            b"QEMU_KGDBSTUB_TRACE_END"
+            b"QEMU_KGDBSTUB_TRACE_BEGIN\nsaved_insn: 0x24820001\nQEMU_KGDBSTUB_TRACE_END"
         )
         self.assertEqual(fields["saved_insn"], "0x24820001")
 
@@ -294,10 +278,7 @@ class QemuIntegrationTests(unittest.TestCase):
         self.assertIn("lacks a complete timeout report", str(ctx.exception))
 
     def test_timeout_report_empty_body(self) -> None:
-        fields = parse_timeout_report(
-            b"QEMU_KGDBSTUB_TIMEOUT_BEGIN\n"
-            b"QEMU_KGDBSTUB_TIMEOUT_END"
-        )
+        fields = parse_timeout_report(b"QEMU_KGDBSTUB_TIMEOUT_BEGIN\nQEMU_KGDBSTUB_TIMEOUT_END")
         self.assertEqual(fields, {})
 
     def test_timeout_report_whitespace_stripped(self) -> None:
@@ -312,26 +293,20 @@ class QemuIntegrationTests(unittest.TestCase):
     # -- kernel failure regex edge cases --
 
     def test_kernel_failure_matches_module_insertion_error(self) -> None:
-        self.assertIsNotNone(
-            KERNEL_FAILURE_RE.search(b"kgdbstub: module insertion error")
-        )
+        self.assertIsNotNone(KERNEL_FAILURE_RE.search(b"kgdbstub: module insertion error"))
 
     def test_kernel_failure_matches_hard_lockup(self) -> None:
         self.assertIsNotNone(KERNEL_FAILURE_RE.search(b"hard LOCKUP on CPU#0"))
 
     def test_kernel_failure_matches_end_trace(self) -> None:
-        self.assertIsNotNone(
-            KERNEL_FAILURE_RE.search(b"---[ end trace 0000000000000000 ]---")
-        )
+        self.assertIsNotNone(KERNEL_FAILURE_RE.search(b"---[ end trace 0000000000000000 ]---"))
 
     def test_kernel_failure_does_not_match_hung_task_config(self) -> None:
-        self.assertIsNone(
-            KERNEL_FAILURE_RE.search(b"hung_task_timeout_secs = 120")
-        )
+        self.assertIsNone(KERNEL_FAILURE_RE.search(b"hung_task_timeout_secs = 120"))
 
     def test_branch_test_addresses_parsed(self) -> None:
-        from pathlib import Path
         import tempfile
+        from pathlib import Path
 
         log_data = (
             b"kgdbstub: branch_tests "
@@ -352,8 +327,8 @@ class QemuIntegrationTests(unittest.TestCase):
             tmp_path.unlink()
 
     def test_branch_test_addresses_missing(self) -> None:
-        from pathlib import Path
         import tempfile
+        from pathlib import Path
 
         with tempfile.NamedTemporaryFile(delete=False) as tmp:
             tmp.write(b"kgdbstub: selftest point=c0010000\n")
