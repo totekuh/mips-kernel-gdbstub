@@ -136,14 +136,13 @@ static int hex2mem(const char *buf, unsigned char *mem, int len)
 static int parse_hex(const char **cursor, unsigned long *value)
 {
 	const char *p = *cursor;
-	unsigned long v = 0, old;
+	unsigned long v = 0;
 	int digit, count = 0;
 
 	while ((digit = hex(*p)) >= 0) {
-		old = v;
-		v = (v << 4) | digit;
-		if (v < old)
+		if (v > (~0UL >> 4))
 			return -ERANGE;
+		v = (v << 4) | digit;
 		p++;
 		count++;
 	}

@@ -492,7 +492,7 @@ int trace_handle_break(struct pt_regs *regs, unsigned long addr)
 		case TRACE_FAILED:
 		case TRACE_DISABLED:
 		default:
-			return 0;
+			return 1;
 		}
 	}
 }

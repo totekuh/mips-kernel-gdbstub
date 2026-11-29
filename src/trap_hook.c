@@ -499,6 +499,8 @@ asmlinkage int kgdbstub_exception(struct pt_regs *regs, int exception_code)
 				}
 			}
 			bp_resume_all();
+			if (hwwp_any_active())
+				hwwp_rearm_all();
 			stop_timeout_record(kgdb.stop_epoch, cleanup_error);
 			kgdb.stop_kind = KGDB_STOP_NONE;
 			break;
