@@ -264,6 +264,7 @@ int setup_step(int report, int rearm_watch)
 	kgdb.step_rearm_watch = rearm_watch;
 	kgdb.step_from_addr = kgdb.stop_kind == KGDB_STOP_SWBP ?
 		kgdb.stop_addr : 0;
+	smp_wmb();
 	kgdb.step_active = 1;
 	return 0;
 }

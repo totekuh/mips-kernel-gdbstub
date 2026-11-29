@@ -406,6 +406,7 @@ static int trace_capture(struct pt_regs *regs, unsigned long addr,
 	record = &trace_ring[sequence % TRACE_RING_CAPACITY];
 	spin_lock_irqsave(&trace_ring_lock, flags);
 	WRITE_ONCE(record->sequence, 0);
+	smp_wmb();
 	record->cpu = smp_processor_id();
 	record->break_addr = addr;
 	record->epc = regs->cp0_epc;
