@@ -995,28 +995,34 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         args.endian,
                     )
                     assert_guest_log(log, [])
-                    run_smp_watch_collisions(
-                        "127.0.0.1",
-                        port,
-                        int(watch, 0),
-                        watch_cpus,
-                        watch_epoch,
-                        watch_ready,
-                        (1 << args.smp) - 1,
-                        int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
-                        args.endian,
-                    )
-                    assert_guest_log(log, [])
+                    if not args.expect_watchpoint_skip:
+                        run_smp_watch_collisions(
+                            "127.0.0.1",
+                            port,
+                            int(watch, 0),
+                            watch_cpus,
+                            watch_epoch,
+                            watch_ready,
+                            (1 << args.smp) - 1,
+                            int(time.monotonic_ns() & 0x7FFFFFFF) or 1,
+                            args.endian,
+                        )
+                        assert_guest_log(log, [])
+                    else:
+                        print("SMP watchpoint collisions: SKIP (no hardware watchpoints)")
+                        assert_guest_log(log, [])
+                smoke_cmd = [
+                    os.fspath(Path(__file__).with_name("rsp_smoke.py")),
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(port),
+                    "--break-base",
+                    memory,
+                    "--skip-unmapped-probe",
+                ]
                 smoke = subprocess.run(
-                    [
-                        os.fspath(Path(__file__).with_name("rsp_smoke.py")),
-                        "--host",
-                        "127.0.0.1",
-                        "--port",
-                        str(port),
-                        "--break-base",
-                        memory,
-                    ],
+                    smoke_cmd,
                     capture_output=True,
                     text=True,
                     timeout=30,

@@ -79,6 +79,11 @@ def main() -> None:
         "--break-base",
         help="mapped aligned address for an optional 64-entry capacity test",
     )
+    parser.add_argument(
+        "--skip-unmapped-probe",
+        action="store_true",
+        help="skip E14 unmapped-address probe (QEMU does not bus-error on unmapped kseg1)",
+    )
     args = parser.parse_args()
 
     rsp = RSP(args.host, args.port)
@@ -144,9 +149,11 @@ def main() -> None:
         expect(rsp.send("M80000000,4:dead"), "E01", "write mem length mismatch")
 
         # --- Probe failure on unmapped kernel address → E14 ---
-        # kseg1 beyond 256MB physical RAM — reliably unmapped on QEMU Malta
-        expect(rsp.send("mb0000000,4"), "E14", "read unmapped kernel addr")
-        expect(rsp.send("Mb0000000,4:deadbeef"), "E14", "write unmapped kernel addr")
+        if not args.skip_unmapped_probe:
+            expect(rsp.send("mb0000000,4"), "E14", "read unmapped kernel addr")
+            expect(rsp.send("Mb0000000,4:deadbeef"), "E14", "write unmapped kernel addr")
+        else:
+            print("unmapped probe: SKIP (QEMU does not bus-error on unmapped kseg1)")
 
         # --- Bad checksum with non-hex bytes ---
         rsp.sock.sendall(b"$g#zz")
