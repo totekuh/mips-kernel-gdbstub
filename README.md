@@ -1,11 +1,9 @@
 # mips-kernel-gdbstub
 
-[![CI](https://github.com/totekuh/mips-kernel-gdbstub/actions/workflows/ci.yml/badge.svg)](https://github.com/totekuh/mips-kernel-gdbstub/actions)
-[![License](https://img.shields.io/github/license/totekuh/mips-kernel-gdbstub)](LICENSE)
 
 Loadable MIPS32r2 kernel module implementing a GDB Remote Serial Protocol stub
 over TCP. Builds per-target `.ko` artifacts inside Docker with pinned
-toolchains. Runs on real consumer routers. No authentication — lab use only.
+toolchains. Runs on real consumer routers.
 
 ## Supported targets
 
