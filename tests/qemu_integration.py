@@ -893,7 +893,7 @@ def run_round(args: argparse.Namespace, qemu: str, gdb: str, round_number: int) 
                         log,
                         process,
                         b"QEMU_KGDBSTUB_TIMEOUT_UNLOAD",
-                        args.gdb_timeout,
+                        args.boot_timeout,
                     )
                     assert_guest_log_settled(log, args.expect_log)
                     print("QEMU ordinary-stop timeout: PASS")

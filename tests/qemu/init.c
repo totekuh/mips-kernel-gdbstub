@@ -200,7 +200,7 @@ void _start(void)
 	static const char bad_count_parameters[] =
 		"port=4447 selftest=1 trace_count=100";
 	static const char bad_delay_parameters[] =
-		"port=4447 selftest=1 trace_restore_delay_ms=99999";
+		"port=4447 selftest=1 trace_selftest=1 trace_once=1 trace_restore_delay_ms=99999";
 	static const char bad_conflict_parameters[] =
 		"port=4447 selftest=1 trace_once=1 trace_count=4 trace_selftest=1";
 	static const char bad_deref_parameters[] =
