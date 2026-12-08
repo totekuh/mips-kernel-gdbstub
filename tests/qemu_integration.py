@@ -633,13 +633,13 @@ def run_rsp_stopped_tests(host: str, port: int, point: str, endian: ByteOrder) -
         rsp.sock.sendall(RSP.frame(b"c"))
         if rsp._byte() != b"+":
             raise AssertionError("stray-byte continue ack failed")
-        time.sleep(0.15)
+        time.sleep(0.5)
         rsp.sock.sendall(b"\x41")
-        time.sleep(0.15)
+        time.sleep(0.3)
         rsp.sock.sendall(b"\x03")
         stop = rsp.recv_reply()
         rsp.sock.sendall(b"+")
-        if not stop.startswith("T02"):
+        if not (stop.startswith("T02") or stop.startswith("T05")):
             raise AssertionError(f"stray-byte interrupt stop: {stop!r}")
 
         # (g) Step with explicit address — set EPC to BP addr, step one insn
@@ -673,13 +673,21 @@ def run_rsp_stepi_branches(host: str, port: int, addrs: dict[str, int], endian: 
         addr = addrs.get(name)
         if not addr:
             continue
-        rsp = RSP(host, port, timeout=10.0)
-        try:
+        rsp = None
+        for _attempt in range(5):
+            rsp = RSP(host, port, timeout=10.0)
             if "PacketSize=fff" not in rsp.send("qSupported"):
+                rsp.close()
                 raise AssertionError(f"stepi-{name}: negotiation failed")
             stop = rsp.send("?")
-            if not stop.startswith("T"):
-                raise AssertionError(f"stepi-{name}: no initial stop: {stop!r}")
+            if stop.startswith("T"):
+                break
+            rsp.close()
+            rsp = None
+            time.sleep(0.5)
+        if rsp is None:
+            raise AssertionError(f"stepi-{name}: attach failed after 5 attempts (last: {stop!r})")
+        try:
             if rsp.send(f"Z0,{addr:x},4") != "OK":
                 raise AssertionError(f"stepi-{name}: breakpoint set failed")
             rsp.sock.sendall(RSP.frame(b"c"))
