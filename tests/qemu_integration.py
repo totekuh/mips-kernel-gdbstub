@@ -477,8 +477,8 @@ quit
     bp_hit = re.search(r"QEMU_GDB_BP_HIT pc=([0-9a-fA-F]+)", transcript)
     if not bp_hit:
         raise RuntimeError(f"breakpoint hit marker missing from transcript\n{transcript}")
-    hit_pc = int(bp_hit.group(1), 16)
-    expected_pc = int(point, 0)
+    hit_pc = int(bp_hit.group(1), 16) & 0xFFFFFFFF
+    expected_pc = int(point, 0) & 0xFFFFFFFF
     if hit_pc != expected_pc:
         raise RuntimeError(
             f"breakpoint stopped at wrong PC: {hit_pc:#x}, expected {expected_pc:#x}\n{transcript}"
