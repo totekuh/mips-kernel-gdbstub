@@ -320,8 +320,11 @@ def trigger_trace_collision(
         write_word(rsp, ready_address, 0, endian)
         write_word(rsp, epoch_address, epoch, endian)
         wait_word_mask(rsp, ready_address, expected_cpus, endian=endian)
-        if rsp.send(f"Z0,{trace_address:x},4") != "E01":
+        reply = rsp.send(f"Z0,{trace_address:x},4")
+        if reply == "OK":
             raise AssertionError("RSP breakpoint stole the private trace address")
+        if reply != "E10":
+            raise AssertionError(f"trace collision expected E10 (EBUSY), got {reply!r}")
         rsp.sock.sendall(RSP.frame(b"c"))
         if rsp._byte() != b"+":
             raise AssertionError("trace rendezvous continue was not acknowledged")
