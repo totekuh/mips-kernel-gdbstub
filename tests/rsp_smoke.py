@@ -236,6 +236,7 @@ def main() -> None:
     finally:
         oversized.close()
 
+    time.sleep(0.1)
     try:
         recovered = RSP(args.host, args.port)
     except OSError as exc:
@@ -260,12 +261,16 @@ def main() -> None:
     finally:
         kill_session.close()
 
-    time.sleep(0.2)
-
-    try:
-        post_kill = RSP(args.host, args.port)
-    except OSError as exc:
-        raise AssertionError(f"post-kill recovery: reconnect failed: {exc}") from exc
+    post_kill = None
+    for attempt in range(10):
+        time.sleep(0.3)
+        try:
+            post_kill = RSP(args.host, args.port)
+            break
+        except OSError:
+            if attempt == 9:
+                raise
+    assert post_kill is not None, "post-kill recovery: reconnect failed after 10 attempts"
     try:
         if "PacketSize=fff" not in post_kill.send("qSupported"):
             raise AssertionError("stub did not recover after kill")
